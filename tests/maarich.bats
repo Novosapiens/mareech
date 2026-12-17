@@ -1,0 +1,92 @@
+#!/usr/bin/env bats
+# What maarich does, run against tests/fixtures/age: a tiny script with one test that runs it and
+# one that only reads its text. These tests need mutation_test: `bin/maarich install` once, or
+# MAARICH_MUTATION_TEST.
+
+setup() {
+  MAARICH="${BATS_TEST_DIRNAME}/../bin/maarich"
+  PROJECT="${BATS_TEST_TMPDIR}/age"
+  cp -R "${BATS_TEST_DIRNAME}/fixtures/age" "${PROJECT}"
+  REPORT="${BATS_TEST_TMPDIR}/report"
+}
+
+@test "a test that only reads the script's text lets its mutants survive" {
+  run "${MAARICH}" run --root "${PROJECT}" --out "${REPORT}" --test "bash reads_it.sh" age.sh
+  [ "${status}" -eq 0 ]
+  survivors=$(awk -F'\t' 'NR > 1 { s += $4 } END { print s + 0 }' "${REPORT}/summary.tsv")
+  [ "${survivors}" -gt 0 ]
+  grep -q 'Original line:   \[\[ \$1 -ge 18 \]\]' "${REPORT}/survivors.md"
+}
+
+@test "a test that runs the script catches every mutant" {
+  run "${MAARICH}" run --root "${PROJECT}" --out "${REPORT}" --test "bash runs_it.sh" --fail-on-survivors age.sh
+  [ "${status}" -eq 0 ]
+  mutants=$(awk -F'\t' 'NR > 1 { m += $3 } END { print m + 0 }' "${REPORT}/summary.tsv")
+  [ "${mutants}" -gt 0 ]
+  [ ! -s "${REPORT}/survivors.md" ]
+}
+
+@test "--fail-on-survivors exits 1 when a mutant survives" {
+  run "${MAARICH}" run --root "${PROJECT}" --out "${REPORT}" --test "bash reads_it.sh" --fail-on-survivors age.sh
+  [ "${status}" -eq 1 ]
+}
+
+@test "the script is put back unchanged after mutating it" {
+  cp "${PROJECT}/age.sh" "${BATS_TEST_TMPDIR}/before"
+  run "${MAARICH}" run --root "${PROJECT}" --out "${REPORT}" --test "bash runs_it.sh" age.sh
+  cmp "${BATS_TEST_TMPDIR}/before" "${PROJECT}/age.sh"
+}
+
+@test "a line range mutates only the lines in it" {
+  run "${MAARICH}" run --root "${PROJECT}" --out "${REPORT}" --test "bash runs_it.sh" age.sh:6
+  [ "${status}" -eq 0 ]
+  run cut -f2 "${REPORT}/summary.tsv"
+  [ "${output}" = "$(printf 'line\n6')" ]
+}
+
+@test "tests that fail on the unchanged code stop the run with exit 4, mutating nothing" {
+  run "${MAARICH}" run --root "${PROJECT}" --out "${REPORT}" --test "false" age.sh
+  [ "${status}" -eq 4 ]
+  [ "$(wc -l < "${REPORT}/summary.tsv")" -eq 1 ]
+}
+
+@test "a budget spent before any line is mutated exits 3: nothing was tested" {
+  command -v timeout >/dev/null || skip "needs coreutils timeout"
+  run "${MAARICH}" run --root "${PROJECT}" --out "${REPORT}" --budget 1 --test "sleep 3" age.sh
+  [ "${status}" -eq 3 ]
+}
+
+@test "lines skips blank lines and comments" {
+  run "${MAARICH}" lines age.sh --root "${PROJECT}"
+  [ "${status}" -eq 0 ]
+  [ "$(echo "${output}" | tr '\n' ' ')" = "3 5 6 7 9 10 11 12 13 " ]
+}
+
+@test "changed lists only the code lines changed since a commit, never a test file" {
+  cd "${PROJECT}"
+  git init -q && git -c user.email=t@t -c user.name=t commit -qm one --allow-empty
+  base=$(git rev-parse HEAD)
+  git add . && git -c user.email=t@t -c user.name=t commit -qm two
+  printf '  # a comment\n  echo extra\n' >> age.sh
+  mkdir -p tests && echo 'echo x' > tests/t.sh
+  git add . && git -c user.email=t@t -c user.name=t commit -qm three
+  second=$(git rev-parse HEAD~1)
+  run "${MAARICH}" changed "${second}" --root "${PROJECT}"
+  [ "${status}" -eq 0 ]
+  [ "${output}" = "$(printf 'age.sh\t15')" ]
+  run "${MAARICH}" changed "${base}" --root "${PROJECT}"
+  [[ ${output} == *$'age.sh\t6'* ]]
+}
+
+@test "language names bash for a script with a bash #! line and no extension" {
+  printf '#!/usr/bin/env bash\necho hi\n' > "${PROJECT}/tool"
+  run "${MAARICH}" language tool --root "${PROJECT}"
+  [ "${output}" = "$(printf 'bash\tbash.xml')" ]
+}
+
+@test "a wrong call exits 2" {
+  run "${MAARICH}" run age.sh
+  [ "${status}" -eq 2 ]
+  run "${MAARICH}" nonsense
+  [ "${status}" -eq 2 ]
+}

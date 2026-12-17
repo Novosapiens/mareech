@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mutations version="1.0">
+  <!-- The Python mutation rules for domohuhn/mutation-test (S16, decision 2005, #2036). Passed with
+       rules replace the built-in ones. Each rule cites the mutmut 3.8.0 operator it comes from, in
+       https://github.com/boxed/mutmut/blob/3.8.0/src/mutmut/mutation/mutators.py:
+       O  _operator_mapping (the binary, augmented, comparison and boolean operators)
+       K  _keyword_mapping (is, in, break, continue)
+       N  operator_name (True, False, deepcopy)
+       M  supported_symmetric_str_methods_swap (the string method pairs)
+       U  operator_remove_unary_ops (not)
+       A  operator_assignment (a = b to a = None)
+       I  operator_number (n to n + 1)
+       Left out on purpose: operator_string (XX around a string's text: a survivor on every log
+       message), and operator_lambda, operator_dict_arguments, operator_arg_removal, operator_match,
+       operator_if_exp and unsymmetrical split/rsplit, which need a parse a regex can't make safely.
+       Regexes are Dart's, multi-line: ^ and $ are each line's ends. Operators need a space on
+       each side, so ** is never * and -> is never >. -->
+  <rules>
+    <!-- add-sub, sub-add, mul-div, div-mul, floordiv-div, mod-div, pow-mul: O -->
+    <literal text=" + " id="add-sub"><mutation text=" - "/></literal>
+    <literal text=" - " id="sub-add"><mutation text=" + "/></literal>
+    <literal text=" * " id="mul-div"><mutation text=" / "/></literal>
+    <literal text=" / " id="div-mul"><mutation text=" * "/></literal>
+    <literal text=" // " id="floordiv-div"><mutation text=" / "/></literal>
+    <literal text=" % " id="mod-div"><mutation text=" / "/></literal>
+    <literal text=" ** " id="pow-mul"><mutation text=" * "/></literal>
+    <!-- lshift-rshift, rshift-lshift, bitand-or, bitor-and, xor-and: O -->
+    <literal text=" &lt;&lt; " id="lshift-rshift"><mutation text=" &gt;&gt; "/></literal>
+    <literal text=" &gt;&gt; " id="rshift-lshift"><mutation text=" &lt;&lt; "/></literal>
+    <literal text=" &amp; " id="bitand-or"><mutation text=" | "/></literal>
+    <literal text=" | " id="bitor-and"><mutation text=" &amp; "/></literal>
+    <literal text=" ^ " id="xor-and"><mutation text=" &amp; "/></literal>
+    <!-- the augmented assignments: O -->
+    <literal text=" += " id="iadd-isub"><mutation text=" -= "/></literal>
+    <literal text=" -= " id="isub-iadd"><mutation text=" += "/></literal>
+    <literal text=" *= " id="imul-idiv"><mutation text=" /= "/></literal>
+    <literal text=" /= " id="idiv-imul"><mutation text=" *= "/></literal>
+    <literal text=" //= " id="ifloordiv-idiv"><mutation text=" /= "/></literal>
+    <literal text=" %= " id="imod-idiv"><mutation text=" /= "/></literal>
+    <literal text=" **= " id="ipow-imul"><mutation text=" *= "/></literal>
+    <literal text=" &lt;&lt;= " id="ilshift-irshift"><mutation text=" &gt;&gt;= "/></literal>
+    <literal text=" &gt;&gt;= " id="irshift-ilshift"><mutation text=" &lt;&lt;= "/></literal>
+    <literal text=" &amp;= " id="iand-ior"><mutation text=" |= "/></literal>
+    <literal text=" |= " id="ior-iand"><mutation text=" &amp;= "/></literal>
+    <literal text=" ^= " id="ixor-iand"><mutation text=" &amp;= "/></literal>
+    <!-- lt-le, le-lt, gt-ge, ge-gt, eq-ne, ne-eq: O -->
+    <literal text=" &lt; " id="lt-le"><mutation text=" &lt;= "/></literal>
+    <literal text=" &lt;= " id="le-lt"><mutation text=" &lt; "/></literal>
+    <literal text=" &gt; " id="gt-ge"><mutation text=" &gt;= "/></literal>
+    <literal text=" &gt;= " id="ge-gt"><mutation text=" &gt; "/></literal>
+    <literal text=" == " id="eq-ne"><mutation text=" != "/></literal>
+    <literal text=" != " id="ne-eq"><mutation text=" == "/></literal>
+    <!-- and-or, or-and: O -->
+    <regex pattern="(?&lt;=[ \t)])and(?=[ \t(])" id="and-or"><mutation text="or"/></regex>
+    <regex pattern="(?&lt;=[ \t)])or(?=[ \t(])" id="or-and"><mutation text="and"/></regex>
+    <!-- is-isnot, isnot-is, in-notin, notin-in: K. "in" only after a value, so never a for's in -->
+    <regex pattern=" is not " id="isnot-is"><mutation text=" is "/></regex>
+    <regex pattern=" is (?!not )" id="is-isnot"><mutation text=" is not "/></regex>
+    <regex pattern=" not in " id="notin-in"><mutation text=" in "/></regex>
+    <regex pattern="^((?![ \t]*(?:async[ \t]+)?for\b)(?![^\n]*\bfor\b[^\n]*\bin\b)[^\n#]*[\w)\]'&quot;])(?&lt;!\bnot)[ \t]+in[ \t]+" id="in-notin"><mutation text="$1 not in "/></regex>
+    <!-- break-return, continue-break: K -->
+    <regex pattern="^([ \t]+)break[ \t]*$" id="break-return"><mutation text="$1return"/></regex>
+    <regex pattern="^([ \t]+)continue[ \t]*$" id="continue-break"><mutation text="$1break"/></regex>
+    <!-- true-false, false-true, deepcopy-copy: N -->
+    <regex pattern="\bTrue\b" id="true-false"><mutation text="False"/></regex>
+    <regex pattern="\bFalse\b" id="false-true"><mutation text="True"/></regex>
+    <regex pattern="\bdeepcopy\(" id="deepcopy-copy"><mutation text="copy("/></regex>
+    <!-- not-drop: U, after a keyword that takes a condition -->
+    <regex pattern="\b(if|elif|while|return|assert|and|or) not " id="not-drop"><mutation text="$1 "/></regex>
+    <!-- the string method swaps: M -->
+    <literal text=".lower(" id="lower-upper"><mutation text=".upper("/></literal>
+    <literal text=".upper(" id="upper-lower"><mutation text=".lower("/></literal>
+    <literal text=".lstrip(" id="lstrip-rstrip"><mutation text=".rstrip("/></literal>
+    <literal text=".rstrip(" id="rstrip-lstrip"><mutation text=".lstrip("/></literal>
+    <literal text=".find(" id="find-rfind"><mutation text=".rfind("/></literal>
+    <literal text=".rfind(" id="rfind-find"><mutation text=".find("/></literal>
+    <literal text=".ljust(" id="ljust-rjust"><mutation text=".rjust("/></literal>
+    <literal text=".rjust(" id="rjust-ljust"><mutation text=".ljust("/></literal>
+    <literal text=".index(" id="index-rindex"><mutation text=".rindex("/></literal>
+    <literal text=".rindex(" id="rindex-index"><mutation text=".index("/></literal>
+    <literal text=".removeprefix(" id="removeprefix-removesuffix"><mutation text=".removesuffix("/></literal>
+    <literal text=".removesuffix(" id="removesuffix-removeprefix"><mutation text=".removeprefix("/></literal>
+    <literal text=".partition(" id="partition-rpartition"><mutation text=".rpartition("/></literal>
+    <literal text=".rpartition(" id="rpartition-partition"><mutation text=".partition("/></literal>
+    <!-- assign-none: A. A whole-line assignment to a name, an attribute or an item, of anything but
+         None, on a line that doesn't go on to the next -->
+    <regex pattern="^([ \t]*[A-Za-z_][\w.]*(?:\[[^\]\n]*\])?[ \t]*=[ \t]*)(?!None[ \t]*$)(?![=])([^\n#]*[^\s(\[{,\\:])[ \t]*$" id="assign-none"><mutation text="$1None"/></regex>
+    <!-- zero-one, one-two: I, for 0 and 1, the numbers a regex can add 1 to -->
+    <regex pattern="(?&lt;![\w.])0(?![\w.])" id="zero-one"><mutation text="1"/></regex>
+    <regex pattern="(?&lt;![\w.])1(?![\w.])" id="one-two"><mutation text="2"/></regex>
+  </rules>
+  <exclude>
+    <!-- Comments -->
+    <regex pattern="(^|[ \t])#[^\n]*"/>
+    <!-- import lines -->
+    <regex pattern="^[ \t]*(?:from|import)[ \t][^\n]*"/>
+  </exclude>
+</mutations>

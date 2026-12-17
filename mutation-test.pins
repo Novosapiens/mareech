@@ -1,0 +1,2 @@
+linux x86_64 https://github.com/domohuhn/mutation-test/releases/download/v1.8.1/mutation-test-linux-x64-v1.8.1.tar.gz e64924e43a80aaac9d30827ba250285830076ea3952ef09b386c2fd292c809ca
+darwin x86_64 https://github.com/domohuhn/mutation-test/releases/download/v1.8.1/mutation-test-macos-x64-v1.8.1.tar.gz 51e97e0a7d0bce165fbbb4136bf82d60ea2cc920b2bb66982d96c4dc04fc7e1f

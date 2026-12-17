@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mutations version="1.0">
+  <!-- The Ruby mutation rules for domohuhn/mutation-test (S16, decision 2005, #2036). Passed with
+       rules replace the built-in ones. Each rule cites the mutant v0.17.1 operator it comes from: the
+       examples in https://github.com/mbj/mutant/tree/v0.17.1/ruby/meta, which mutant's
+       docs/nomenclature.md names its exhaustive list of operators:
+       S  send.rb (binary operators and method swaps)
+       A  and.rb, or.rb
+       T  true.rb, false.rb
+       I  if.rb (unless to if; a condition to true and to false)
+       N  int.rb (an integer to 0 and to 1)
+       B  begin.rb (a statement removed)
+       Left out on purpose: the mutations to nil, [], {} and "" of any expression, and send.rb's
+       swaps that add a call around a value (Integer(x), [a]), which need a parse a regex can't
+       make safely. Regexes are Dart's, multi-line: ^ and $ are each line's ends. Operators need a
+       space on each side, so => is never > and <=> never <=. -->
+  <rules>
+    <!-- gt-eq, ge-gt, le-lt, lt-eq, eq-ne, ne-eq: S -->
+    <literal text=" &gt; " id="gt-eq"><mutation text=" == "/></literal>
+    <literal text=" &gt;= " id="ge-gt"><mutation text=" &gt; "/></literal>
+    <literal text=" &lt;= " id="le-lt"><mutation text=" &lt; "/></literal>
+    <literal text=" &lt; " id="lt-eq"><mutation text=" == "/></literal>
+    <literal text=" == " id="eq-ne"><mutation text=" != "/></literal>
+    <literal text=" != " id="ne-eq"><mutation text=" == "/></literal>
+    <!-- add-sub, sub-add, mul-div, div-mul, pow-mul, mod-div, the bitwise and shift swaps: S -->
+    <literal text=" + " id="add-sub"><mutation text=" - "/></literal>
+    <literal text=" - " id="sub-add"><mutation text=" + "/></literal>
+    <literal text=" * " id="mul-div"><mutation text=" / "/></literal>
+    <literal text=" / " id="div-mul"><mutation text=" * "/></literal>
+    <literal text=" ** " id="pow-mul"><mutation text=" * "/></literal>
+    <literal text=" % " id="mod-div"><mutation text=" / "/></literal>
+    <literal text=" &amp; " id="bitand-or"><mutation text=" | "/></literal>
+    <literal text=" | " id="bitor-and"><mutation text=" &amp; "/></literal>
+    <literal text=" ^ " id="xor-and"><mutation text=" &amp; "/></literal>
+    <literal text=" &lt;&lt; " id="lshift-rshift"><mutation text=" &gt;&gt; "/></literal>
+    <literal text=" &gt;&gt; " id="rshift-lshift"><mutation text=" &lt;&lt; "/></literal>
+    <!-- and-or, or-and, andkw-orkw, orkw-andkw: A -->
+    <literal text=" &amp;&amp; " id="and-or"><mutation text=" || "/></literal>
+    <literal text=" || " id="or-and"><mutation text=" &amp;&amp; "/></literal>
+    <regex pattern="(?&lt;=[ \t)])and(?=[ \t(])" id="andkw-orkw"><mutation text="or"/></regex>
+    <regex pattern="(?&lt;=[ \t)])or(?=[ \t(])" id="orkw-andkw"><mutation text="and"/></regex>
+    <!-- true-false, false-true: T -->
+    <regex pattern="(?&lt;![\w:.])true\b" id="true-false"><mutation text="false"/></regex>
+    <regex pattern="(?&lt;![\w:.])false\b" id="false-true"><mutation text="true"/></regex>
+    <!-- unless-if, if-true, if-false: I; a condition on a line of its own, or after a modifier -->
+    <regex pattern="\bunless " id="unless-if"><mutation text="if "/></regex>
+    <regex pattern="^([ \t]*(?:if|elsif|unless)|[^\n#]*[\w)\]'&quot;] (?:if|unless)) (?!true[ \t]*$|false[ \t]*$)[^\n#]*[^\s#]" id="if-true"><mutation text="$1 true"/></regex>
+    <regex pattern="^([ \t]*(?:if|elsif|unless)|[^\n#]*[\w)\]'&quot;] (?:if|unless)) (?!true[ \t]*$|false[ \t]*$)[^\n#]*[^\s#]" id="if-false"><mutation text="$1 false"/></regex>
+    <!-- int-zero, int-one: N; any integer but 0 to 0, and 0 to 1 -->
+    <regex pattern="(?&lt;![\w.:@$])(?:[1-9][0-9_]*)(?![\w.])" id="int-zero"><mutation text="0"/></regex>
+    <regex pattern="(?&lt;![\w.:@$])0(?![\w.])" id="int-one"><mutation text="1"/></regex>
+    <!-- the method swaps: S -->
+    <regex pattern="\.map\b(?![!?])" id="map-each"><mutation text=".each"/></regex>
+    <regex pattern="\.flat_map\b" id="flat_map-map"><mutation text=".map"/></regex>
+    <regex pattern="\.first\b" id="first-last"><mutation text=".last"/></regex>
+    <regex pattern="\.last\b" id="last-first"><mutation text=".first"/></regex>
+    <regex pattern="\.select\b(?![!?])" id="select-reject"><mutation text=".reject"/></regex>
+    <regex pattern="\.filter\b(?![!?_])" id="filter-reject"><mutation text=".reject"/></regex>
+    <regex pattern="\.reject\b(?![!?])" id="reject-select"><mutation text=".select"/></regex>
+    <literal text=".all?" id="all-any"><mutation text=".any?"/></literal>
+    <literal text=".any?" id="any-all"><mutation text=".all?"/></literal>
+    <literal text=".none?" id="none-any"><mutation text=".any?"/></literal>
+    <regex pattern="\.max\b(?!_)" id="max-min"><mutation text=".min"/></regex>
+    <regex pattern="\.min\b(?!_)" id="min-max"><mutation text=".max"/></regex>
+    <regex pattern="\.max_by\b" id="max_by-min_by"><mutation text=".min_by"/></regex>
+    <regex pattern="\.min_by\b" id="min_by-max_by"><mutation text=".max_by"/></regex>
+    <regex pattern="\.gsub\b(?!!)" id="gsub-sub"><mutation text=".sub"/></regex>
+    <regex pattern="\.upcase\b" id="upcase-downcase"><mutation text=".downcase"/></regex>
+    <regex pattern="\.downcase\b" id="downcase-upcase"><mutation text=".upcase"/></regex>
+    <literal text=".even?" id="even-odd"><mutation text=".odd?"/></literal>
+    <literal text=".odd?" id="odd-even"><mutation text=".even?"/></literal>
+    <literal text=".positive?" id="positive-negative"><mutation text=".negative?"/></literal>
+    <literal text=".negative?" id="negative-positive"><mutation text=".positive?"/></literal>
+    <regex pattern="\.keys\b" id="keys-values"><mutation text=".values"/></regex>
+    <regex pattern="\.values\b(?!_)" id="values-keys"><mutation text=".keys"/></regex>
+    <literal text=".take(" id="take-drop"><mutation text=".drop("/></literal>
+    <literal text=".drop(" id="drop-take"><mutation text=".take("/></literal>
+    <literal text=".start_with?" id="start_with-end_with"><mutation text=".end_with?"/></literal>
+    <literal text=".end_with?" id="end_with-start_with"><mutation text=".start_with?"/></literal>
+    <regex pattern="\.floor\b" id="floor-ceil"><mutation text=".ceil"/></regex>
+    <regex pattern="\.ceil\b" id="ceil-floor"><mutation text=".floor"/></regex>
+    <regex pattern="\.succ\b" id="succ-pred"><mutation text=".pred"/></regex>
+    <regex pattern="\.pred\b" id="pred-succ"><mutation text=".succ"/></regex>
+    <!-- remove-statement: B. An indented line becomes nil, but not a keyword's line (def, end,
+         if, a block's do, and the like), a line that goes on (an operator, a comma or an opening
+         bracket at its end) or a chained call's line, whose removal is a syntax error, not a
+         behaviour change -->
+    <regex pattern="^([ \t]+)(?![ \t])(?!(?:end|else|elsif|when|in|then|rescue|ensure|begin|def|class|module|if|unless|while|until|case|for|return|private|protected|public|attr_reader|attr_writer|attr_accessor|include|extend|require|require_relative)\b|[#}\]).&amp;])(?![^\n]*\b(?:do|then)[ \t]*(?:\|[^|\n]*\|)?[ \t]*$)([^\n]*[^\s\\,(\[{|&amp;+\-*/=.])[ \t]*$" id="remove-statement"><mutation text="$1nil"/></regex>
+  </rules>
+  <exclude>
+    <!-- Comments, but not a #{} inside a string -->
+    <regex pattern="(^|[ \t])#(?!\{)[^\n]*"/>
+  </exclude>
+</mutations>

@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mutations version="1.0">
+  <!-- The bash mutation rules for domohuhn/mutation-test (S16, decision 2005, #2035). Passed with
+       rules replace the built-in ones. Each rule cites its source:
+       P  nickromney/platform#209's 8 operators, https://github.com/nickromney/platform/pull/209
+       B  bashrs's `bashrs mutate` operators, https://paiml.github.io/bashrs/advanced/probar-testing.html
+       Left out on purpose (decision 2005): bashrs's String Empty and Variable Empty (no text boundary
+       a regex finds safely) and Command Replace (a list of pairs per project, not a rule).
+       Regexes are Dart's, multi-line: ^ and $ are each line's ends. -->
+  <rules>
+    <!-- and-or, or-and: P; B Operator Swap -->
+    <literal text=" &amp;&amp; " id="and-or"><mutation text=" || "/></literal>
+    <literal text=" || " id="or-and"><mutation text=" &amp;&amp; "/></literal>
+    <!-- eq-ne, ne-eq: P; B Operator Swap -->
+    <literal text=" -eq " id="eq-ne"><mutation text=" -ne "/></literal>
+    <literal text=" -ne " id="ne-eq"><mutation text=" -eq "/></literal>
+    <!-- lt-le, le-lt, gt-ge, ge-gt: P's boundary flips -->
+    <literal text=" -lt " id="lt-le"><mutation text=" -le "/></literal>
+    <literal text=" -le " id="le-lt"><mutation text=" -lt "/></literal>
+    <literal text=" -gt " id="gt-ge"><mutation text=" -ge "/></literal>
+    <literal text=" -ge " id="ge-gt"><mutation text=" -gt "/></literal>
+    <!-- streq-ne, strne-eq, test-eq-ne: P's == and != (POSIX = is the same test) -->
+    <literal text=" == " id="streq-ne"><mutation text=" != "/></literal>
+    <literal text=" != " id="strne-eq"><mutation text=" == "/></literal>
+    <literal text="&quot; = " id="test-eq-ne"><mutation text="&quot; != "/></literal>
+    <!-- true-false, false-true: P -->
+    <regex pattern="\btrue\b" id="true-false"><mutation text="false"/></regex>
+    <regex pattern="\bfalse\b" id="false-true"><mutation text="true"/></regex>
+    <!-- return0, return1, exit0, exit1: P; B Exit Code -->
+    <regex pattern="\breturn 0\b" id="return0"><mutation text="return 1"/></regex>
+    <regex pattern="\breturn 1\b" id="return1"><mutation text="return 0"/></regex>
+    <regex pattern="\bexit 0\b" id="exit0"><mutation text="exit 1"/></regex>
+    <regex pattern="\bexit 1\b" id="exit1"><mutation text="exit 0"/></regex>
+    <!-- if-not-drop, test-not-drop: P's !-drop -->
+    <regex pattern="\bif ! " id="if-not-drop"><mutation text="if "/></regex>
+    <regex pattern="(\[\[?) ! " id="test-not-drop"><mutation text="$1 "/></regex>
+    <!-- z-n, n-z, file-test-invert: B Conditional Invert -->
+    <regex pattern="(\[\[?) -z " id="z-n"><mutation text="$1 -n "/></regex>
+    <regex pattern="(\[\[?) -n " id="n-z"><mutation text="$1 -z "/></regex>
+    <regex pattern="(\[\[?) -([fdesx]) " id="file-test-invert"><mutation text="$1 ! -$2 "/></regex>
+    <!-- redirect-append: B Redirect Flip; only to a quoted variable, so never /dev/null or a
+         descriptor (2>, &>, >&) -->
+    <regex pattern="(^|[^&gt;&amp;&lt;0-9])&gt;( ?)&quot;\$" id="redirect-append"><mutation text="$1&gt;&gt;$2&quot;$"/></regex>
+    <!-- inc-dec, dec-inc: P; after a name only, so a long option (- -repo) is never one -->
+    <regex pattern="\b([A-Za-z_][A-Za-z0-9_]*)\+\+" id="inc-dec"><mutation text="$1--"/></regex>
+    <regex pattern="\b([A-Za-z_][A-Za-z0-9_]*)--(?=[\s;)]|$)" id="dec-inc"><mutation text="$1++"/></regex>
+    <!-- remove-statement: B Remove Statement. An indented command line becomes :, but not local,
+         a test or loop word, case and its arms, a block's brace or a line that goes on (\, |, &&,
+         { or ( at its end), whose removal is a syntax error, not a behaviour change -->
+    <regex pattern="^([ \t]+)(?![ \t])(?!(?:local|if|then|else|elif|fi|for|while|until|do|done|case|esac|in|function|return|exit)\b|[{}()#;:]|[^\s()]*\))([^\n]*[^\s\\{(|&amp;])[ \t]*$" id="remove-statement"><mutation text="$1:"/></regex>
+  </rules>
+  <exclude>
+    <!-- Comments; $# and ${#x} stay, as no space comes before their # -->
+    <regex pattern="(^|[ \t])#[^\n]*"/>
+  </exclude>
+</mutations>

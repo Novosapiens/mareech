@@ -22,14 +22,60 @@ Those tests pass on almost any mutant, so maarich shows them up.
 maarich started inside [Neev](https://github.com/Novosapiens/neev), which runs mutants of its own bash code every night.
 It now lives here as its own tool, so it can grow and be tried on more projects.
 
+## Try it
+
+```bash
+bin/maarich install                       # the pinned mutation_test, checked by its sha256
+bin/maarich run --test "bats tests/" lib/deploy.sh
+bin/maarich changed main | bin/maarich run --test "bats tests/" -    # only the lines changed since main
+```
+
+`run` first runs your tests once on the unchanged code.
+Then, one line at a time, it makes each mutant, runs your tests, and puts the line back.
+The report goes to `maarich-report/`:
+
+- `summary.tsv`: for each line, how many mutants were made and how many survived.
+- `survivors.md`: each survivor, with its line before and after the change.
+- `junit/`: the full results as JUnit (a standard test-results file).
+
+Run `bin/maarich help` for every option.
+
+### Exit codes
+
+- 0: done.
+- 1: a mutant survived, with `--fail-on-survivors`.
+- 2: a wrong call.
+- 3: there were lines to mutate, but none was, so nothing was tested (for example, the time budget ran out first).
+  A run that tests nothing never passes.
+- 4: the tests already fail on the unchanged code.
+- 5: no mutation_test.
+
+## How it works
+
+maarich runs [domohuhn/mutation-test](https://github.com/domohuhn/mutation-test) (`mutation_test`, BSD-3-Clause), which changes the code with text rules.
+maarich adds what it lacks for shell code: rules for bash, picking the code lines to change, a time budget, and a report of survivors.
+
+The rules in `rules/` come from published tools, and each rule names its source:
+
+- bash: the operators of [bashrs](https://paiml.github.io/bashrs/) `mutate` and of nickromney/platform#209.
+- Python: [mutmut](https://github.com/boxed/mutmut) 3.8.0.
+- Ruby: [mutant](https://github.com/mbj/mutant) v0.17.1.
+
+C-style languages (JavaScript, TypeScript, Go, Java, C and others) use mutation_test's built-in rules.
+
+## Who uses it
+
+[Neev](https://github.com/Novosapiens/neev) runs maarich each night on its own bash code, and files an issue for each file whose mutants survive.
+Neev keeps its own scheduling, test picking and issue filing; maarich is the part any project can use.
+
 ## Plans
 
-- Run one mutant at a time against any test command, and report the results as JUnit (a standard test-results file).
-- Take the mutation rules from an established source, such as universalmutator's rules, instead of home-made ones.
-- Find tests that only read source text rather than run the code.
+- Find tests that only read source text rather than run the code, and name them.
 - Make mutants from the script's structure (its parse tree), not just text patterns.
+- Compare the rules with universalmutator's.
 - Try it on several real shell projects, not only Neev.
 
 ## Status
 
-Early: nothing to install yet.
+0.1.0: early.
+Tested on Linux and macOS.
