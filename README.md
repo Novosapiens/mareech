@@ -65,8 +65,8 @@ C-style languages (JavaScript, TypeScript, Go, Java, C and others) use mutation_
 
 ## Who uses it
 
-[Neev](https://github.com/Novosapiens/neev) runs maarich each night on its own bash code, and files an issue for each file whose mutants survive.
-Neev keeps its own scheduling, test picking and issue filing; maarich is the part any project can use.
+[Neev](https://github.com/Novosapiens/neev) runs mutants of its own bash code each night, and files an issue for each file whose mutants survive.
+It is moving to run them through maarich: Neev keeps its own scheduling, test picking and issue filing; maarich is the part any project can use.
 
 ## Plans
 
@@ -78,4 +78,4 @@ Neev keeps its own scheduling, test picking and issue filing; maarich is the par
 ## Status
 
 0.1.0: early.
-Tested on Linux and macOS.
+Tried on macOS; CI runs its tests on Linux.
