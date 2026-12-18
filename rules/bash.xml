@@ -39,15 +39,17 @@
     <regex pattern="(\[\[?) -n " id="n-z"><mutation text="$1 -z "/></regex>
     <regex pattern="(\[\[?) -([fdesx]) " id="file-test-invert"><mutation text="$1 ! -$2 "/></regex>
     <!-- redirect-append: B Redirect Flip; only to a quoted variable, so never /dev/null or a
-         descriptor (2>, &>, >&) -->
-    <regex pattern="(^|[^&gt;&amp;&lt;0-9])&gt;( ?)&quot;\$" id="redirect-append"><mutation text="$1&gt;&gt;$2&quot;$"/></regex>
+         descriptor (2>, &>, >&), and not inside [[ ]], where > compares strings -->
+    <regex pattern="(^|[^&gt;&amp;&lt;0-9])&gt;( ?)&quot;\$(?&lt;!\[\[(?:(?!\]\])[^\n])*)" id="redirect-append"><mutation text="$1&gt;&gt;$2&quot;$"/></regex>
     <!-- inc-dec, dec-inc: P; after a name only, so a long option (- -repo) is never one -->
     <regex pattern="\b([A-Za-z_][A-Za-z0-9_]*)\+\+" id="inc-dec"><mutation text="$1--"/></regex>
     <regex pattern="\b([A-Za-z_][A-Za-z0-9_]*)--(?=[\s;)]|$)" id="dec-inc"><mutation text="$1++"/></regex>
     <!-- remove-statement: B Remove Statement. An indented command line becomes :, but not local,
-         a test or loop word, case and its arms, a block's brace or a line that goes on (\, |, &&,
-         { or ( at its end), whose removal is a syntax error, not a behaviour change -->
-    <regex pattern="^([ \t]+)(?![ \t])(?!(?:local|if|then|else|elif|fi|for|while|until|do|done|case|esac|in|function|return|exit)\b|[{}()#;:]|[^\s()]*\))([^\n]*[^\s\\{(|&amp;])[ \t]*$" id="remove-statement"><mutation text="$1:"/></regex>
+         a test or loop word, case and its arms (a ) with no ( before it, outside quotes), a
+         block's brace, a line that goes on (\, |, &&, { or ( at its end), a heredoc's opening
+         line, or a line with an unpaired quote (a multi-line string's first or last), whose
+         removal is a syntax error, not a behaviour change -->
+    <regex pattern="^([ \t]+)(?![ \t])(?!(?:local|if|then|else|elif|fi|for|while|until|do|done|case|esac|in|function|return|exit)\b|[{}()#;:])(?!(?:[^()&quot;'\\\n]|\\[^\n]|&quot;(?:[^&quot;\\\n]|\\[^\n])*&quot;|'[^'\n]*')*\))(?![^\n]*(?&lt;!&lt;)&lt;&lt;-?[ \t]*[&quot;'\\A-Za-z_])(?=(?:[^&quot;'\\\n]|\\[^\n]|&quot;(?:[^&quot;\\\n]|\\[^\n])*&quot;|'[^'\n]*')*(?:[ \t]#[^\n]*)?$)([^\n]*[^\s\\{(|&amp;])[ \t]*$" id="remove-statement"><mutation text="$1:"/></regex>
   </rules>
   <exclude>
     <!-- Comments; $# and ${#x} stay, as no space comes before their # -->

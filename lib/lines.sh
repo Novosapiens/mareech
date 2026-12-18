@@ -33,7 +33,42 @@ code_lines() {
       top = 0; prev = $0
       if (doc) next
     }
-    { print NR }' "$1"
+    { print NR }' "$1" \
+    | if [[ $2 == bash ]]; then without_heredocs "$1"; else cat; fi
+}
+
+# without_heredocs <path>: the line numbers on stdin, less those of the text inside <path>'s
+# heredocs (and the word that ends each): that text is the script's data, not its code. A << whose
+# ending word never comes is no heredoc (a shift in arithmetic, or << in a string).
+without_heredocs() {
+  LC_ALL=C awk -v q="'" '
+    BEGIN {
+      word = "[A-Za-z_][A-Za-z0-9_.-]*"
+      opener = "<<-?[ \t]*(\\\\?" word "|\"[^\"]+\"|" q "[^" q "]+" q ")"
+    }
+    NR == FNR { text[++n] = $0; next }
+    FNR == 1 {
+      for (i = 1; i <= n; i++) {
+        rest = text[i]
+        if (rest ~ /^[ \t]*#/) continue
+        gsub(/<<</, "   ", rest)
+        at = i
+        while (match(rest, opener)) {
+          end = substr(rest, RSTART + 2, RLENGTH - 2); rest = substr(rest, RSTART + RLENGTH)
+          tabs = sub(/^-/, "", end); gsub(/^[ \t]+/, "", end); gsub("[\\\\\"" q "]", "", end)
+          for (j = at + 1; j <= n; j++) {
+            line = text[j]
+            if (tabs) sub(/^\t+/, "", line)
+            if (line == end) break
+          }
+          if (j > n) continue
+          for (k = at + 1; k <= j; k++) data[k] = 1
+          at = j
+        }
+        i = at
+      }
+    }
+    !($1 in data)' "$1" -
 }
 
 # mutable <root> <file>: the language of <file> when maarich mutates it (code in a language with
