@@ -34,8 +34,10 @@ bin/maarich changed main | bin/maarich run --test "bats tests/" -    # only the 
 Then, one line at a time, it makes each mutant, runs your tests, and puts the line back.
 The report goes to `maarich-report/`:
 
-- `summary.tsv`: for each line, how many mutants were made and how many survived.
+- `summary.tsv`: for each line, how many mutants were made, how many survived, and how many were invalid.
 - `survivors.md`: each survivor, with its line before and after the change.
+- `invalid.md`: each mutant of a bash file that bash can't parse, with its line before and after.
+  maarich doesn't run the tests on these: one that fails says nothing about them, so it isn't counted as caught.
 - `junit/`: the full results as JUnit (a standard test-results file).
 
 Run `bin/maarich help` for every option.
