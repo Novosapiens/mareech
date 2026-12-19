@@ -44,17 +44,19 @@ Run `bin/mareech help` for every option.
 
 ### Pin a release
 
-Each release has one tarball, `maarich-<version>.tar.gz`, holding `bin/`, `lib/`, `rules/` and `mutation-test.pins`, and nothing else is needed to run it.
-Its sha256 is in the release notes and in `maarich-<version>.tar.gz.sha256`, so another project can pin one version and check it:
+Each release has one tarball, `mareech-<version>.tar.gz`, holding `bin/`, `lib/`, `rules/` and `mutation-test.pins`, and nothing else is needed to run it.
+Its sha256 is in the release notes and in `mareech-<version>.tar.gz.sha256`, so another project can pin one version and check it:
 
 ```bash
 v=0.1.0
-curl -fsSLO "https://github.com/Novosapiens/maarich/releases/download/v${v}/maarich-${v}.tar.gz"
-echo "<sha256 from the release>  maarich-${v}.tar.gz" | sha256sum -c -
-tar -xzf "maarich-${v}.tar.gz" && "maarich-${v}/bin/maarich" install
+curl -fsSLO "https://github.com/Novosapiens/mareech/releases/download/v${v}/mareech-${v}.tar.gz"
+echo "<sha256 from the release>  mareech-${v}.tar.gz" | sha256sum -c -
+tar -xzf "mareech-${v}.tar.gz" && "mareech-${v}/bin/mareech" install
 ```
 
-Pushing a `v*` tag makes the release (`.github/workflows/release.yml`); the tag must match the version in `lib/common.sh`.
+`scripts/release.sh --publish` makes the release from an up-to-date `main`: it runs the checks here and on Linux (in Docker), tries the tarball in an empty folder, then pushes the tag and publishes.
+The version is `MAREECH_VERSION` in `lib/common.sh`.
+Before a merge, run `scripts/check.sh` and `scripts/check.sh --linux`.
 
 ### Exit codes
 
