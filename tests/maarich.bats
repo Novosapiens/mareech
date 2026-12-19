@@ -90,3 +90,54 @@ setup() {
   run "${MAARICH}" nonsense
   [ "${status}" -eq 2 ]
 }
+
+# only_valid_mutants <fixture>: mutates tests/fixtures/shapes/<fixture> with a test that only parses
+# it, so a mutant that is caught is one that isn't valid bash. Such a mutant says nothing about a
+# project's tests, yet counts as caught by them.
+only_valid_mutants() {
+  local shapes="${BATS_TEST_TMPDIR}/shapes"
+  cp -R "${BATS_TEST_DIRNAME}/fixtures/shapes" "${shapes}"
+  run "${MAARICH}" run --root "${shapes}" --out "${REPORT}" --test "bash -n $1" "$1"
+  [ "${status}" -eq 0 ]
+  echo "lines with a mutant that isn't valid bash (file, line, mutants, survivors):"
+  awk -F'\t' 'NR > 1 { m += $3; if ($3 != $4) { print; bad = 1 } } END { exit bad || m == 0 }' "${REPORT}/summary.tsv"
+}
+
+# mutated <text>: whether the report has a survivor whose original line contains <text>.
+mutated() { grep '^Original line:' "${REPORT}/survivors.md" | grep -qF -- "$1"; }
+
+@test "case arms with a space before the ) are never removed" {
+  only_valid_mutants case_arms.sh
+  mutated 'echo two'
+  mutated 'echo "three) (still text"'
+  mutated 'echo "$(basename "$1")"'
+}
+
+@test "a heredoc's opening line is never removed" {
+  only_valid_mutants heredocs.sh
+  mutated 'read -r first <<<"$x"'
+  mutated 'echo after'
+}
+
+@test "lines leaves out a heredoc's text, and goes on after it" {
+  run "${MAARICH}" lines heredocs.sh --root "${BATS_TEST_DIRNAME}/fixtures/shapes"
+  [ "${status}" -eq 0 ]
+  [ "$(echo "${output}" | tr '\n' ' ')" = "3 4 9 12 15 18 19 20 21 22 23 " ]
+}
+
+@test "lines keeps the code after a << that opens no heredoc" {
+  printf 'echo $((1 << n))\necho "<<EOF"\necho last\n' > "${PROJECT}/shift.sh"
+  run "${MAARICH}" lines shift.sh --root "${PROJECT}"
+  [ "$(echo "${output}" | tr '\n' ' ')" = "1 2 3 " ]
+}
+
+@test "the first and last lines of a multi-line string are never removed" {
+  only_valid_mutants multiline_strings.sh
+  mutated "echo \"it's whole\" 'and \"this\"'"
+  mutated "echo plain"
+}
+
+@test "a > that compares strings in [[ ]] is not taken for a redirect" {
+  only_valid_mutants string_compare.sh
+  grep -q 'echo "$1" >> "$3"' "${REPORT}/survivors.md"
+}
