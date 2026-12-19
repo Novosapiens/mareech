@@ -91,16 +91,15 @@ setup() {
   [ "${status}" -eq 2 ]
 }
 
-# only_valid_mutants <fixture>: mutates tests/fixtures/shapes/<fixture> with a test that only parses
-# it, so a mutant that is caught is one that isn't valid bash. Such a mutant says nothing about a
-# project's tests, yet counts as caught by them.
+# only_valid_mutants <fixture>: mutates tests/fixtures/shapes/<fixture>, and fails when a mutant
+# isn't valid bash. Such a mutant says nothing about a project's tests, and only makes a run slower.
 only_valid_mutants() {
   local shapes="${BATS_TEST_TMPDIR}/shapes"
   cp -R "${BATS_TEST_DIRNAME}/fixtures/shapes" "${shapes}"
-  run "${MAARICH}" run --root "${shapes}" --out "${REPORT}" --test "bash -n $1" "$1"
+  run "${MAARICH}" run --root "${shapes}" --out "${REPORT}" --test true "$1"
   [ "${status}" -eq 0 ]
-  echo "lines with a mutant that isn't valid bash (file, line, mutants, survivors):"
-  awk -F'\t' 'NR > 1 { m += $3; if ($3 != $4) { print; bad = 1 } } END { exit bad || m == 0 }' "${REPORT}/summary.tsv"
+  echo "lines with a mutant that isn't valid bash (file, line, mutants, survivors, invalid):"
+  awk -F'\t' 'NR > 1 { m += $3; if ($5 > 0) { print; bad = 1 } } END { exit bad || m == 0 }' "${REPORT}/summary.tsv"
 }
 
 # mutated <text>: whether the report has a survivor whose original line contains <text>.
@@ -140,4 +139,21 @@ mutated() { grep '^Original line:' "${REPORT}/survivors.md" | grep -qF -- "$1"; 
 @test "a > that compares strings in [[ ]] is not taken for a redirect" {
   only_valid_mutants string_compare.sh
   grep -q 'echo "$1" >> "$3"' "${REPORT}/survivors.md"
+}
+
+@test "a mutant that isn't valid bash is reported as invalid, not as caught, and the tests don't run on it" {
+  printf '%s\n' '<?xml version="1.0" encoding="UTF-8"?>' '<mutations version="1.0"><rules>' \
+    '<literal text="echo &quot;may" id="broken"><mutation text="echo (&quot;may"/></literal>' \
+    '<literal text="-ge 18" id="ge-gt"><mutation text="-gt 18"/></literal>' \
+    '</rules></mutations>' > "${BATS_TEST_TMPDIR}/rules.xml"
+  # The test notes which mutant each run sees, then runs the script.
+  printf '%s\n' 'grep -qF "echo (" age.sh && echo invalid >> seen' 'grep -qF -- "-gt 18" age.sh && echo valid >> seen' \
+    'bash runs_it.sh' > "${PROJECT}/noting.sh"
+  run "${MAARICH}" run --root "${PROJECT}" --out "${REPORT}" --rules "${BATS_TEST_TMPDIR}/rules.xml" \
+    --test "bash noting.sh" age.sh
+  [ "${status}" -eq 0 ]
+  [ "$(awk -F'\t' 'NR > 1 && $3 > 0 { print $2, $3, $4, $5 }' "${REPORT}/summary.tsv" | tr '\n' ' ')" = "6 1 0 0 10 1 0 1 " ]
+  grep -qF 'Mutation:          echo ("may vote"' "${REPORT}/invalid.md"
+  [ ! -s "${REPORT}/survivors.md" ]
+  [ "$(cat "${PROJECT}/seen")" = valid ]
 }
