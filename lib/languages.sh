@@ -1,13 +1,13 @@
 # shellcheck shell=bash
 # languages.sh: which language a file is in, the rules it is mutated with, and whether it is a
-# test, fixture or vendored file, which maarich never mutates.
+# test, fixture or vendored file, which mareech never mutates.
 #
 # bash, Python and Ruby take the rules files in rules/, each citing the published operators it
 # takes; the C-style languages take mutation_test's built-in rules; the others listed have none,
 # and their files are left out.
-[[ -n ${_MAARICH_LANGUAGES:-} ]] && return 0; _MAARICH_LANGUAGES=1
+[[ -n ${_MAREECH_LANGUAGES:-} ]] && return 0; _MAREECH_LANGUAGES=1
 # shellcheck source=lib/common.sh
-source "${MAARICH_HOME}/lib/common.sh"
+source "${MAREECH_HOME}/lib/common.sh"
 
 # Each row: a language, its rules (a file in rules/, builtin or none), then its files' extensions.
 LANGUAGES='bash bash.xml sh bash
@@ -71,6 +71,6 @@ cmd_language() {
       *) [[ -z ${f} ]] || die 2 "one file at a time"; f=$1; shift ;;
     esac
   done
-  [[ -n ${f} ]] || die 2 "usage: maarich language <file> [--root <dir>]"
-  language_of "${f}" "${root}" || die 1 "${f}: not code in a language maarich knows"
+  [[ -n ${f} ]] || die 2 "usage: mareech language <file> [--root <dir>]"
+  language_of "${f}" "${root}" || die 1 "${f}: not code in a language mareech knows"
 }

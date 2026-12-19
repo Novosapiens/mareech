@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
-# maarich: mutation testing for shell scripts (and Python and Ruby).
+# mareech: mutation testing for shell scripts (and Python and Ruby).
 # It makes small fake changes to the code (mutants), runs your tests against each one, and reports
 # the mutants your tests did not catch (survivors). The changes themselves are made by
 # domohuhn/mutation-test (mutation_test), with the rules in rules/.
 #
-#   maarich run --test <command> [options] <target>...   mutate lines and run the tests
-#   maarich changed <since> [--root <dir>]                 the code lines changed since a commit
-#   maarich lines <file> [--root <dir>]                    a file's code lines (what run mutates)
-#   maarich language <file> [--root <dir>]                 a file's language and its rules
-#   maarich install [<dir>]                                the pinned mutation_test, checked
-#   maarich version
+#   mareech run --test <command> [options] <target>...   mutate lines and run the tests
+#   mareech changed <since> [--root <dir>]                 the code lines changed since a commit
+#   mareech lines <file> [--root <dir>]                    a file's code lines (what run mutates)
+#   mareech language <file> [--root <dir>]                 a file's language and its rules
+#   mareech install [<dir>]                                the pinned mutation_test, checked
+#   mareech version
 #
-# Run `maarich help` for the options. Exit codes: 0 done; 1 survivors, with --fail-on-survivors;
+# Run `mareech help` for the options. Exit codes: 0 done; 1 survivors, with --fail-on-survivors;
 # 2 a wrong call; 3 there were lines to mutate but none was (the budget, or the tool failed);
 # 4 the tests fail on the unchanged code; 5 no mutation_test.
 set -euo pipefail
@@ -22,45 +22,45 @@ while [[ -L ${src} ]]; do
   src=$(readlink "${src}")
   [[ ${src} == /* ]] || src="${dir}/${src}"
 done
-MAARICH_HOME=$(cd "$(dirname "${src}")/.." && pwd)
-export MAARICH_HOME
+MAREECH_HOME=$(cd "$(dirname "${src}")/.." && pwd)
+export MAREECH_HOME
 
 # shellcheck source=lib/common.sh
-source "${MAARICH_HOME}/lib/common.sh"
+source "${MAREECH_HOME}/lib/common.sh"
 # shellcheck source=lib/languages.sh
-source "${MAARICH_HOME}/lib/languages.sh"
+source "${MAREECH_HOME}/lib/languages.sh"
 # shellcheck source=lib/lines.sh
-source "${MAARICH_HOME}/lib/lines.sh"
+source "${MAREECH_HOME}/lib/lines.sh"
 # shellcheck source=lib/install.sh
-source "${MAARICH_HOME}/lib/install.sh"
+source "${MAREECH_HOME}/lib/install.sh"
 # shellcheck source=lib/run.sh
-source "${MAARICH_HOME}/lib/run.sh"
+source "${MAREECH_HOME}/lib/run.sh"
 
 usage() {
   cat <<'EOF'
-maarich: mutation testing for shell scripts (and Python and Ruby).
+mareech: mutation testing for shell scripts (and Python and Ruby).
 
-  maarich run --test <command> [options] <target>...
+  mareech run --test <command> [options] <target>...
       Mutates each target's code lines, one line at a time, and runs <command> against each
       mutant. A target is <file>, <file>:<line> or <file>:<from>-<to>; "-" reads
-      "<file><TAB><line>" rows from stdin (as `maarich changed` prints them).
+      "<file><TAB><line>" rows from stdin (as `mareech changed` prints them).
       --test <command>      the test command, run with bash from --root (required)
       --root <dir>          the project's folder; targets are relative to it (default .)
-      --out <dir>           where the report goes (default maarich-report)
+      --out <dir>           where the report goes (default mareech-report)
       --budget <seconds>    stop starting new lines after this long (default: no limit)
       --rules <file>        use this rules file for every target, instead of each language's
       --fail-on-survivors   exit 1 when a mutant survives
-  maarich changed <since> [--root <dir>]
+  mareech changed <since> [--root <dir>]
       The code lines changed from <since> to HEAD, as "<file><TAB><line>": tests, fixtures,
       vendored code, blank lines and comments left out.
-  maarich lines <file> [--root <dir>]
+  mareech lines <file> [--root <dir>]
       The line numbers of <file>'s code lines: what run mutates.
-  maarich language <file> [--root <dir>]
+  mareech language <file> [--root <dir>]
       "<language><TAB><rules>": <rules> is a rules file in rules/, builtin or none.
-  maarich install [<dir>]
+  mareech install [<dir>]
       Downloads the pinned mutation_test for this machine, checks its sha256, and prints the
-      path of the program (default dir: ~/.cache/maarich/<version>).
-  maarich version
+      path of the program (default dir: ~/.cache/mareech/<version>).
+  mareech version
 
 The report: <out>/summary.tsv (file, line, mutants, survivors), <out>/survivors.md (each survivor
 with its line before and after), <out>/junit/ (mutation_test's JUnit, one file per line).
@@ -76,7 +76,7 @@ main() {
     lines) cmd_lines "$@" ;;
     language) cmd_language "$@" ;;
     install) cmd_install "$@" ;;
-    version | --version) echo "maarich ${MAARICH_VERSION}" ;;
+    version | --version) echo "mareech ${MAREECH_VERSION}" ;;
     help | -h | --help) usage ;;
     *) usage >&2; exit 2 ;;
   esac

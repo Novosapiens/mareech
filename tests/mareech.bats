@@ -1,17 +1,17 @@
 #!/usr/bin/env bats
-# What maarich does, run against tests/fixtures/age: a tiny script with one test that runs it and
-# one that only reads its text. These tests need mutation_test: `bin/maarich install` once, or
-# MAARICH_MUTATION_TEST.
+# What mareech does, run against tests/fixtures/age: a tiny script with one test that runs it and
+# one that only reads its text. These tests need mutation_test: `bin/mareech install` once, or
+# MAREECH_MUTATION_TEST.
 
 setup() {
-  MAARICH="${BATS_TEST_DIRNAME}/../bin/maarich"
+  MAREECH="${BATS_TEST_DIRNAME}/../bin/mareech"
   PROJECT="${BATS_TEST_TMPDIR}/age"
   cp -R "${BATS_TEST_DIRNAME}/fixtures/age" "${PROJECT}"
   REPORT="${BATS_TEST_TMPDIR}/report"
 }
 
 @test "a test that only reads the script's text lets its mutants survive" {
-  run "${MAARICH}" run --root "${PROJECT}" --out "${REPORT}" --test "bash reads_it.sh" age.sh
+  run "${MAREECH}" run --root "${PROJECT}" --out "${REPORT}" --test "bash reads_it.sh" age.sh
   [ "${status}" -eq 0 ]
   survivors=$(awk -F'\t' 'NR > 1 { s += $4 } END { print s + 0 }' "${REPORT}/summary.tsv")
   [ "${survivors}" -gt 0 ]
@@ -19,7 +19,7 @@ setup() {
 }
 
 @test "a test that runs the script catches every mutant" {
-  run "${MAARICH}" run --root "${PROJECT}" --out "${REPORT}" --test "bash runs_it.sh" --fail-on-survivors age.sh
+  run "${MAREECH}" run --root "${PROJECT}" --out "${REPORT}" --test "bash runs_it.sh" --fail-on-survivors age.sh
   [ "${status}" -eq 0 ]
   mutants=$(awk -F'\t' 'NR > 1 { m += $3 } END { print m + 0 }' "${REPORT}/summary.tsv")
   [ "${mutants}" -gt 0 ]
@@ -27,37 +27,37 @@ setup() {
 }
 
 @test "--fail-on-survivors exits 1 when a mutant survives" {
-  run "${MAARICH}" run --root "${PROJECT}" --out "${REPORT}" --test "bash reads_it.sh" --fail-on-survivors age.sh
+  run "${MAREECH}" run --root "${PROJECT}" --out "${REPORT}" --test "bash reads_it.sh" --fail-on-survivors age.sh
   [ "${status}" -eq 1 ]
 }
 
 @test "the script is put back unchanged after mutating it" {
   cp "${PROJECT}/age.sh" "${BATS_TEST_TMPDIR}/before"
-  run "${MAARICH}" run --root "${PROJECT}" --out "${REPORT}" --test "bash runs_it.sh" age.sh
+  run "${MAREECH}" run --root "${PROJECT}" --out "${REPORT}" --test "bash runs_it.sh" age.sh
   cmp "${BATS_TEST_TMPDIR}/before" "${PROJECT}/age.sh"
 }
 
 @test "a line range mutates only the lines in it" {
-  run "${MAARICH}" run --root "${PROJECT}" --out "${REPORT}" --test "bash runs_it.sh" age.sh:6
+  run "${MAREECH}" run --root "${PROJECT}" --out "${REPORT}" --test "bash runs_it.sh" age.sh:6
   [ "${status}" -eq 0 ]
   run cut -f2 "${REPORT}/summary.tsv"
   [ "${output}" = "$(printf 'line\n6')" ]
 }
 
 @test "tests that fail on the unchanged code stop the run with exit 4, mutating nothing" {
-  run "${MAARICH}" run --root "${PROJECT}" --out "${REPORT}" --test "false" age.sh
+  run "${MAREECH}" run --root "${PROJECT}" --out "${REPORT}" --test "false" age.sh
   [ "${status}" -eq 4 ]
   [ "$(wc -l < "${REPORT}/summary.tsv")" -eq 1 ]
 }
 
 @test "a budget spent before any line is mutated exits 3: nothing was tested" {
   command -v timeout >/dev/null || skip "needs coreutils timeout"
-  run "${MAARICH}" run --root "${PROJECT}" --out "${REPORT}" --budget 1 --test "sleep 3" age.sh
+  run "${MAREECH}" run --root "${PROJECT}" --out "${REPORT}" --budget 1 --test "sleep 3" age.sh
   [ "${status}" -eq 3 ]
 }
 
 @test "lines skips blank lines and comments" {
-  run "${MAARICH}" lines age.sh --root "${PROJECT}"
+  run "${MAREECH}" lines age.sh --root "${PROJECT}"
   [ "${status}" -eq 0 ]
   [ "$(echo "${output}" | tr '\n' ' ')" = "3 5 6 7 9 10 11 12 13 " ]
 }
@@ -71,23 +71,23 @@ setup() {
   mkdir -p tests && echo 'echo x' > tests/t.sh
   git add . && git -c user.email=t@t -c user.name=t commit -qm three
   second=$(git rev-parse HEAD~1)
-  run "${MAARICH}" changed "${second}" --root "${PROJECT}"
+  run "${MAREECH}" changed "${second}" --root "${PROJECT}"
   [ "${status}" -eq 0 ]
   [ "${output}" = "$(printf 'age.sh\t15')" ]
-  run "${MAARICH}" changed "${base}" --root "${PROJECT}"
+  run "${MAREECH}" changed "${base}" --root "${PROJECT}"
   [[ ${output} == *$'age.sh\t6'* ]]
 }
 
 @test "language names bash for a script with a bash #! line and no extension" {
   printf '#!/usr/bin/env bash\necho hi\n' > "${PROJECT}/tool"
-  run "${MAARICH}" language tool --root "${PROJECT}"
+  run "${MAREECH}" language tool --root "${PROJECT}"
   [ "${output}" = "$(printf 'bash\tbash.xml')" ]
 }
 
 @test "a wrong call exits 2" {
-  run "${MAARICH}" run age.sh
+  run "${MAREECH}" run age.sh
   [ "${status}" -eq 2 ]
-  run "${MAARICH}" nonsense
+  run "${MAREECH}" nonsense
   [ "${status}" -eq 2 ]
 }
 
@@ -96,7 +96,7 @@ setup() {
 only_valid_mutants() {
   local shapes="${BATS_TEST_TMPDIR}/shapes"
   cp -R "${BATS_TEST_DIRNAME}/fixtures/shapes" "${shapes}"
-  run "${MAARICH}" run --root "${shapes}" --out "${REPORT}" --test true "$1"
+  run "${MAREECH}" run --root "${shapes}" --out "${REPORT}" --test true "$1"
   [ "${status}" -eq 0 ]
   echo "lines with a mutant that isn't valid bash (file, line, mutants, survivors, invalid):"
   awk -F'\t' 'NR > 1 { m += $3; if ($5 > 0) { print; bad = 1 } } END { exit bad || m == 0 }' "${REPORT}/summary.tsv"
@@ -119,14 +119,14 @@ mutated() { grep '^Original line:' "${REPORT}/survivors.md" | grep -qF -- "$1"; 
 }
 
 @test "lines leaves out a heredoc's text, and goes on after it" {
-  run "${MAARICH}" lines heredocs.sh --root "${BATS_TEST_DIRNAME}/fixtures/shapes"
+  run "${MAREECH}" lines heredocs.sh --root "${BATS_TEST_DIRNAME}/fixtures/shapes"
   [ "${status}" -eq 0 ]
   [ "$(echo "${output}" | tr '\n' ' ')" = "3 4 9 12 15 18 19 20 21 22 23 " ]
 }
 
 @test "lines keeps the code after a << that opens no heredoc" {
   printf 'echo $((1 << n))\necho "<<EOF"\necho last\n' > "${PROJECT}/shift.sh"
-  run "${MAARICH}" lines shift.sh --root "${PROJECT}"
+  run "${MAREECH}" lines shift.sh --root "${PROJECT}"
   [ "$(echo "${output}" | tr '\n' ' ')" = "1 2 3 " ]
 }
 
@@ -149,7 +149,7 @@ mutated() { grep '^Original line:' "${REPORT}/survivors.md" | grep -qF -- "$1"; 
   # The test notes which mutant each run sees, then runs the script.
   printf '%s\n' 'grep -qF "echo (" age.sh && echo invalid >> seen' 'grep -qF -- "-gt 18" age.sh && echo valid >> seen' \
     'bash runs_it.sh' > "${PROJECT}/noting.sh"
-  run "${MAARICH}" run --root "${PROJECT}" --out "${REPORT}" --rules "${BATS_TEST_TMPDIR}/rules.xml" \
+  run "${MAREECH}" run --root "${PROJECT}" --out "${REPORT}" --rules "${BATS_TEST_TMPDIR}/rules.xml" \
     --test "bash noting.sh" age.sh
   [ "${status}" -eq 0 ]
   [ "$(awk -F'\t' 'NR > 1 && $3 > 0 { print $2, $3, $4, $5 }' "${REPORT}/summary.tsv" | tr '\n' ' ')" = "6 1 0 0 10 1 0 1 " ]
