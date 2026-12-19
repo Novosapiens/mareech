@@ -1,13 +1,13 @@
-# maarich
+# mareech
 
 Mutation testing for shell scripts: it checks whether your tests really test your code.
 
 ## The name
 
-In the Ramayana, Maarich (मारीच, Mārīca) is the shape-shifter who takes the form of a golden deer to lure Rama away from Sita.
+In the Ramayana, Mareech (मारीच, Mārīca) is the shape-shifter who takes the form of a golden deer to lure Rama away from Sita.
 The deer looks real, but it's a trick.
 
-maarich does the same to your code.
+mareech does the same to your code.
 It makes many small fake versions of it, called mutants: a `==` turned into `!=`, an `&&` into `||`, a line removed.
 Each mutant looks almost like the real code, but behaves differently.
 A good test isn't fooled: it fails on the mutant.
@@ -17,28 +17,30 @@ A mutant that no test catches (a survivor) points to code that no test really ch
 
 Shell scripts have no established mutation testing tool.
 Tests written for them often check the script's text, not what it does: they grep a file for a line instead of running it.
-Those tests pass on almost any mutant, so maarich shows them up.
+Those tests pass on almost any mutant, so mareech shows them up.
 
-maarich started inside [Neev](https://github.com/Novosapiens/neev), which runs mutants of its own bash code every night.
+mareech started inside [Neev](https://github.com/Novosapiens/neev), which runs mutants of its own bash code every night.
 It now lives here as its own tool, so it can grow and be tried on more projects.
 
 ## Try it
 
 ```bash
-bin/maarich install                       # the pinned mutation_test, checked by its sha256
-bin/maarich run --test "bats tests/" lib/deploy.sh
-bin/maarich changed main | bin/maarich run --test "bats tests/" -    # only the lines changed since main
+bin/mareech install                       # the pinned mutation_test, checked by its sha256
+bin/mareech run --test "bats tests/" lib/deploy.sh
+bin/mareech changed main | bin/mareech run --test "bats tests/" -    # only the lines changed since main
 ```
 
 `run` first runs your tests once on the unchanged code.
 Then, one line at a time, it makes each mutant, runs your tests, and puts the line back.
-The report goes to `maarich-report/`:
+The report goes to `mareech-report/`:
 
-- `summary.tsv`: for each line, how many mutants were made and how many survived.
+- `summary.tsv`: for each line, how many mutants were made, how many survived, and how many were invalid.
 - `survivors.md`: each survivor, with its line before and after the change.
+- `invalid.md`: each mutant of a bash file that bash can't parse, with its line before and after.
+  mareech doesn't run the tests on these: one that fails says nothing about them, so it isn't counted as caught.
 - `junit/`: the full results as JUnit (a standard test-results file).
 
-Run `bin/maarich help` for every option.
+Run `bin/mareech help` for every option.
 
 ### Pin a release
 
@@ -66,8 +68,8 @@ Pushing a `v*` tag makes the release (`.github/workflows/release.yml`); the tag 
 
 ## How it works
 
-maarich runs [domohuhn/mutation-test](https://github.com/domohuhn/mutation-test) (`mutation_test`, BSD-3-Clause), which changes the code with text rules.
-maarich adds what it lacks for shell code: rules for bash, picking the code lines to change, a time budget, and a report of survivors.
+mareech runs [domohuhn/mutation-test](https://github.com/domohuhn/mutation-test) (`mutation_test`, BSD-3-Clause), which changes the code with text rules.
+mareech adds what it lacks for shell code: rules for bash, picking the code lines to change, a time budget, and a report of survivors.
 
 The rules in `rules/` come from published tools, and each rule names its source:
 
@@ -80,7 +82,7 @@ C-style languages (JavaScript, TypeScript, Go, Java, C and others) use mutation_
 ## Who uses it
 
 [Neev](https://github.com/Novosapiens/neev) runs mutants of its own bash code each night, and files an issue for each file whose mutants survive.
-It is moving to run them through maarich: Neev keeps its own scheduling, test picking and issue filing; maarich is the part any project can use.
+It is moving to run them through mareech: Neev keeps its own scheduling, test picking and issue filing; mareech is the part any project can use.
 
 ## Plans
 

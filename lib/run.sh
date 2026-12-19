@@ -1,21 +1,22 @@
 # shellcheck shell=bash
-# run.sh: maarich run: mutates the targets' code lines one line at a time with mutation_test,
+# run.sh: mareech run: mutates the targets' code lines one line at a time with mutation_test,
 # runs the test command against each mutant, and writes the report.
 #
 # Before any mutant, the test command runs once on the unchanged code (the baseline): if it fails,
 # nothing is mutated (exit 4), since a test that already fails can't catch anything. Each
 # mutant's test run may take 3 times as long as the baseline (at least 10 seconds), so a mutant
 # that makes the code hang counts as caught. Each file is copied before its line is mutated and
-# put back after, also when maarich is stopped.
-[[ -n ${_MAARICH_RUN:-} ]] && return 0; _MAARICH_RUN=1
+# put back after, also when mareech is stopped. A bash mutant that bash can't parse is not run:
+# it is invalid, not caught, since its failing says nothing about the tests.
+[[ -n ${_MAREECH_RUN:-} ]] && return 0; _MAREECH_RUN=1
 # shellcheck source=lib/common.sh
-source "${MAARICH_HOME}/lib/common.sh"
+source "${MAREECH_HOME}/lib/common.sh"
 # shellcheck source=lib/languages.sh
-source "${MAARICH_HOME}/lib/languages.sh"
+source "${MAREECH_HOME}/lib/languages.sh"
 # shellcheck source=lib/lines.sh
-source "${MAARICH_HOME}/lib/lines.sh"
+source "${MAREECH_HOME}/lib/lines.sh"
 # shellcheck source=lib/install.sh
-source "${MAARICH_HOME}/lib/install.sh"
+source "${MAREECH_HOME}/lib/install.sh"
 
 # xml_text <text>: <text> escaped for an XML element.
 xml_text() { sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g' <<<"$1"; }
@@ -36,7 +37,8 @@ left_in_budget() {
 }
 
 # add_target <root> <target> <rules>: appends the target's code lines to TMP/lines as
-# "<file><TAB><line><TAB><rules>". <rules> is the --rules file, or empty for the file's language's.
+# "<file><TAB><line><TAB><rules><TAB><language>". <rules> is the --rules file, or empty for the
+# file's language's.
 add_target() {
   local root=$1 t=$2 forced=$3 f range from to lang rules
   f=${t%%:*}
@@ -49,11 +51,11 @@ add_target() {
   elif [[ -n ${forced} ]]; then
     lang=other rules=none
   else
-    say "${f}: not code in a language maarich knows; left out"; return 0
+    say "${f}: not code in a language mareech knows; left out"; return 0
   fi
   [[ -z ${forced} ]] || rules=${forced}
   if [[ ${rules} == none ]]; then say "${f}: ${lang} has no mutation rules; left out"; return 0; fi
-  [[ ${rules} == builtin || ${rules} == /* ]] || rules="${MAARICH_HOME}/rules/${rules}"
+  [[ ${rules} == builtin || ${rules} == /* ]] || rules="${MAREECH_HOME}/rules/${rules}"
   from=1 to=999999999
   if [[ -n ${range} ]]; then
     [[ ${range} =~ ^([0-9]+)(-([0-9]+))?$ ]] || die 2 "not a line or a range: ${t}"
@@ -61,8 +63,8 @@ add_target() {
     to=${BASH_REMATCH[3]:-${from}}
   fi
   code_lines "${root}/${f}" "${lang}" \
-    | awk -v f="${f}" -v r="${rules}" -v a="${from}" -v b="${to}" '$1 >= a && $1 <= b { printf "%s\t%d\t%s\n", f, $1, r }' \
-    >>"${MAARICH_TMP}/lines"
+    | awk -v f="${f}" -v r="${rules}" -v a="${from}" -v b="${to}" -v l="${lang}" '$1 >= a && $1 <= b { printf "%s\t%d\t%s\t%s\n", f, $1, r, l }' \
+    >>"${MAREECH_TMP}/lines"
 }
 
 # add_rows <root> <rules>: the "<file><TAB><line>" rows on stdin, each as a target of its own.
@@ -79,7 +81,7 @@ baseline() {
   local before took status=0 left
   left=$(left_in_budget)
   before=${SECONDS}
-  within "${left}" bash "${MAARICH_TMP}/test.sh" >"${OUT}/baseline.log" 2>&1 || status=$?
+  within "${left}" bash "${MAREECH_TMP}/test.sh" >"${OUT}/baseline.log" 2>&1 || status=$?
   if [[ ${status} -eq 124 && ${left} -gt 0 ]]; then
     die 3 "the budget (${BUDGET}s) ran out while the tests ran on the unchanged code, so nothing was tested: give a bigger --budget, or fewer tests in --test"
   fi
@@ -93,32 +95,56 @@ baseline() {
   echo "${took}"
 }
 
-# mutate <file> <line> <rules> <timeout> <k>: mutation_test on <file>'s <line>, its JUnit to
-# OUT/junit/<k>.junit.xml. Fails when it wrote no report; 124 when the budget cut it short.
+# check_script <file> <line> <language>: writes TMP/check.sh, what mutation_test runs for each
+# mutant: for bash, a mutant bash can't parse has its line added to TMP/invalid and fails without
+# running the tests; then the tests.
+check_script() {
+  : >"${MAREECH_TMP}/invalid"
+  {
+    if [[ $3 == bash ]]; then
+      printf 'if ! bash -n %q 2>/dev/null; then sed -n %q %q >>%q; exit 1; fi\n' \
+        "${ROOT}/$1" "$2p" "${ROOT}/$1" "${MAREECH_TMP}/invalid"
+    fi
+    printf 'exec bash %q\n' "${MAREECH_TMP}/test.sh"
+  } >"${MAREECH_TMP}/check.sh"
+}
+
+# invalid <file> <line>: each mutant of TMP/invalid as markdown, as survivors prints them.
+invalid() {
+  local before mutation
+  before=$(sed -n "$2p" "${MAREECH_TMP}/original")
+  while IFS= read -r mutation; do
+    printf -- '---\nFile: %s\nLine: %s\nOriginal line:   %s\nMutation:        %s\n' "$1" "$2" "${before}" "${mutation}"
+  done <"${MAREECH_TMP}/invalid"
+}
+
+# mutate <file> <line> <rules> <timeout> <k> <language>: mutation_test on <file>'s <line>, its
+# JUnit to OUT/junit/<k>.junit.xml. Fails when it wrote no report; 124 when the budget cut it short.
 mutate() {
   local f=$1 line=$2 rules=() status=0 report left xf
   [[ $3 == builtin ]] || rules=(--rules "$3")
-  rm -rf "${MAARICH_TMP}/out"
-  mkdir -p "${MAARICH_TMP}/out"
+  rm -rf "${MAREECH_TMP}/out"
+  mkdir -p "${MAREECH_TMP}/out"
+  check_script "${f}" "${line}" "$6"
   xf=$(xml_text "${f}")
-  cat >"${MAARICH_TMP}/line.xml" <<EOF
+  cat >"${MAREECH_TMP}/line.xml" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <mutations version="1.0">
   <files><file>${xf}<lines begin="${line}" end="${line}"/></file></files>
-  <commands><command group="test" expected-return="0" working-directory="." timeout="$4">bash ${MAARICH_TMP}/test.sh</command></commands>
+  <commands><command group="test" expected-return="0" working-directory="." timeout="$4">bash ${MAREECH_TMP}/check.sh</command></commands>
 </mutations>
 EOF
-  cp -p "${ROOT}/${f}" "${MAARICH_TMP}/original"
+  cp -p "${ROOT}/${f}" "${MAREECH_TMP}/original"
   RESTORE="${ROOT}/${f}"
   left=$(left_in_budget)
-  (cd "${ROOT}" && within "${left}" "${MT}" ${rules[@]+"${rules[@]}"} -f junit -o "${MAARICH_TMP}/out" "${MAARICH_TMP}/line.xml") \
-    >"${MAARICH_TMP}/mutate.log" 2>&1 || status=$?
-  cp -p "${MAARICH_TMP}/original" "${ROOT}/${f}"
+  (cd "${ROOT}" && within "${left}" "${MT}" ${rules[@]+"${rules[@]}"} -f junit -o "${MAREECH_TMP}/out" "${MAREECH_TMP}/line.xml") \
+    >"${MAREECH_TMP}/mutate.log" 2>&1 || status=$?
+  cp -p "${MAREECH_TMP}/original" "${ROOT}/${f}"
   RESTORE=""
   [[ ${status} -ne 124 ]] || return 124
-  report=$(find "${MAARICH_TMP}/out" -name '*.junit.xml' | sed -n 1p)
+  report=$(find "${MAREECH_TMP}/out" -name '*.junit.xml' | sed -n 1p)
   if [[ -z ${report} ]]; then
-    say "mutation_test wrote no report for ${f}:${line} (exit ${status}): $(tail -n 3 "${MAARICH_TMP}/mutate.log" | tr '\n' ' ')"
+    say "mutation_test wrote no report for ${f}:${line} (exit ${status}): $(tail -n 3 "${MAREECH_TMP}/mutate.log" | tr '\n' ' ')"
     return 1
   fi
   mv "${report}" "${OUT}/junit/$5.junit.xml"
@@ -139,17 +165,17 @@ survivors() {
     | sed -e 's/&lt;/</g' -e 's/&gt;/>/g' -e 's/&quot;/"/g' -e "s/&apos;/'/g" -e 's/&amp;/\&/g'
 }
 
-# restore_on_exit: puts back a file being mutated when maarich stops partway.
+# restore_on_exit: puts back a file being mutated when mareech stops partway.
 restore_on_exit() {
-  if [[ -n ${RESTORE:-} && -f "${MAARICH_TMP}/original" ]]; then cp -p "${MAARICH_TMP}/original" "${RESTORE}"; fi
-  rm -rf "${MAARICH_TMP}"
+  if [[ -n ${RESTORE:-} && -f "${MAREECH_TMP}/original" ]]; then cp -p "${MAREECH_TMP}/original" "${RESTORE}"; fi
+  rm -rf "${MAREECH_TMP}"
 }
 
 # cmd_run --test <command> [--root <dir>] [--out <dir>] [--budget <seconds>] [--rules <file>]
 #         [--fail-on-survivors] <target>...
 cmd_run() {
-  local test="" root=. out=maarich-report forced="" fail_on=false targets=() t total=0 tried=0 failed=0
-  local cut=0 mutants=0 survived=0 k=0 timeout f line rules status m s
+  local test="" root=. out=mareech-report forced="" fail_on=false targets=() t total=0 tried=0 failed=0
+  local cut=0 mutants=0 survived=0 broken=0 k=0 timeout f line rules lang status m s i
   BUDGET=0
   while [[ $# -gt 0 ]]; do
     case $1 in
@@ -164,41 +190,42 @@ cmd_run() {
       *) targets+=("$1"); shift ;;
     esac
   done
-  [[ -n ${test} ]] || die 2 "maarich run needs --test <command>"
-  [[ ${#targets[@]} -gt 0 ]] || die 2 "maarich run needs a target: a file, <file>:<line>, <file>:<from>-<to>, or - for stdin"
+  [[ -n ${test} ]] || die 2 "mareech run needs --test <command>"
+  [[ ${#targets[@]} -gt 0 ]] || die 2 "mareech run needs a target: a file, <file>:<line>, <file>:<from>-<to>, or - for stdin"
   ROOT=$(root_dir "${root}")
   mkdir -p "${out}"
   OUT=$(cd "${out}" && pwd)
   rm -rf "${OUT}/junit"
   mkdir -p "${OUT}/junit"
-  MAARICH_TMP=$(mktemp -d "${TMPDIR:-/tmp}/maarich.XXXXXX")
+  MAREECH_TMP=$(mktemp -d "${TMPDIR:-/tmp}/mareech.XXXXXX")
   RESTORE=""
   trap restore_on_exit EXIT
   trap 'exit 130' INT TERM
-  MT=$(find_mutation_test) || die 5 "no mutation_test: run \`maarich install\`, put it on PATH, or set MAARICH_MUTATION_TEST"
+  MT=$(find_mutation_test) || die 5 "no mutation_test: run \`mareech install\`, put it on PATH, or set MAREECH_MUTATION_TEST"
 
-  : >"${MAARICH_TMP}/lines"
+  : >"${MAREECH_TMP}/lines"
   for t in "${targets[@]}"; do
     if [[ ${t} == - ]]; then add_rows "${ROOT}" "${forced}"; else add_target "${ROOT}" "${t}" "${forced}"; fi
   done
-  total=$(wc -l <"${MAARICH_TMP}/lines" | tr -d ' ')
-  printf 'file\tline\tmutants\tsurvivors\n' >"${OUT}/summary.tsv"
+  total=$(wc -l <"${MAREECH_TMP}/lines" | tr -d ' ')
+  printf 'file\tline\tmutants\tsurvivors\tinvalid\n' >"${OUT}/summary.tsv"
   : >"${OUT}/survivors.md"
+  : >"${OUT}/invalid.md"
   : >"${OUT}/left.tsv"
   if [[ ${total} -eq 0 ]]; then say "no code line to mutate in the targets"; return 0; fi
 
-  printf 'cd %q || exit 1\n%s\n' "${ROOT}" "${test}" >"${MAARICH_TMP}/test.sh"
+  printf 'cd %q || exit 1\n%s\n' "${ROOT}" "${test}" >"${MAREECH_TMP}/test.sh"
   say "running the tests once on the unchanged code"
   timeout=$(baseline)
   say "the tests pass; each mutant's run may take up to ${timeout}s; ${total} line(s) to mutate"
 
-  while IFS=$'\t' read -r f line rules; do
+  while IFS=$'\t' read -r f line rules lang; do
     if [[ ${BUDGET} -gt 0 && ${SECONDS} -ge ${BUDGET} ]]; then
       printf '%s\t%s\n' "${f}" "${line}" >>"${OUT}/left.tsv"; cut=$((cut + 1)); continue
     fi
     k=$((k + 1))
     status=0
-    mutate "${f}" "${line}" "${rules}" "${timeout}" "${k}" </dev/null || status=$?
+    mutate "${f}" "${line}" "${rules}" "${timeout}" "${k}" "${lang}" </dev/null || status=$?
     if [[ ${status} -eq 124 ]]; then
       printf '%s\t%s\n' "${f}" "${line}" >>"${OUT}/left.tsv"; cut=$((cut + 1)); continue
     fi
@@ -206,13 +233,16 @@ cmd_run() {
     tried=$((tried + 1))
     m=$(count "${OUT}/junit/${k}.junit.xml" mutants)
     s=$(count "${OUT}/junit/${k}.junit.xml" survivors)
+    i=$(wc -l <"${MAREECH_TMP}/invalid" | tr -d ' ')
     mutants=$((mutants + m))
     survived=$((survived + s))
-    printf '%s\t%s\t%s\t%s\n' "${f}" "${line}" "${m}" "${s}" >>"${OUT}/summary.tsv"
+    broken=$((broken + i))
+    printf '%s\t%s\t%s\t%s\t%s\n' "${f}" "${line}" "${m}" "${s}" "${i}" >>"${OUT}/summary.tsv"
     [[ ${s} -eq 0 ]] || survivors "${OUT}/junit/${k}.junit.xml" >>"${OUT}/survivors.md"
-  done <"${MAARICH_TMP}/lines"
+    [[ ${i} -eq 0 ]] || invalid "${f}" "${line}" >>"${OUT}/invalid.md"
+  done <"${MAREECH_TMP}/lines"
 
-  say "${tried} of ${total} line(s) mutated, ${mutants} mutant(s), ${survived} survived$( [[ ${cut} -eq 0 ]] || echo "; the budget ran out with ${cut} line(s) left (${OUT}/left.tsv)")$( [[ ${failed} -eq 0 ]] || echo "; mutation_test failed on ${failed} line(s)")"
+  say "${tried} of ${total} line(s) mutated, ${mutants} mutant(s), ${survived} survived$( [[ ${broken} -eq 0 ]] || echo ", ${broken} invalid (not valid bash, so not run: ${OUT}/invalid.md)")$( [[ ${cut} -eq 0 ]] || echo "; the budget ran out with ${cut} line(s) left (${OUT}/left.tsv)")$( [[ ${failed} -eq 0 ]] || echo "; mutation_test failed on ${failed} line(s)")"
   say "report: ${OUT}/summary.tsv, ${OUT}/survivors.md"
   if [[ ${tried} -eq 0 ]]; then
     die 3 "there were ${total} line(s) to mutate, but none was: nothing was tested"

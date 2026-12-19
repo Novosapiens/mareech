@@ -11,8 +11,8 @@ jobs:
       - name: Install bats and shellcheck
         run: sudo apt-get update -qq && sudo apt-get install -y -qq bats shellcheck
       - name: shellcheck
-        run: shellcheck -x bin/maarich lib/*.sh
+        run: shellcheck -x bin/mareech lib/*.sh
       - name: Install mutation_test
-        run: echo "MAARICH_MUTATION_TEST=$(bin/maarich install)" >> "$GITHUB_ENV"
+        run: echo "MAREECH_MUTATION_TEST=$(bin/mareech install)" >> "$GITHUB_ENV"
       - name: Tests
         run: bats tests/
