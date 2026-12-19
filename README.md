@@ -40,6 +40,20 @@ The report goes to `maarich-report/`:
 
 Run `bin/maarich help` for every option.
 
+### Pin a release
+
+Each release has one tarball, `maarich-<version>.tar.gz`, holding `bin/`, `lib/`, `rules/` and `mutation-test.pins`, and nothing else is needed to run it.
+Its sha256 is in the release notes and in `maarich-<version>.tar.gz.sha256`, so another project can pin one version and check it:
+
+```bash
+v=0.1.0
+curl -fsSLO "https://github.com/Novosapiens/maarich/releases/download/v${v}/maarich-${v}.tar.gz"
+echo "<sha256 from the release>  maarich-${v}.tar.gz" | sha256sum -c -
+tar -xzf "maarich-${v}.tar.gz" && "maarich-${v}/bin/maarich" install
+```
+
+Pushing a `v*` tag makes the release (`.github/workflows/release.yml`); the tag must match the version in `lib/common.sh`.
+
 ### Exit codes
 
 - 0: done.
