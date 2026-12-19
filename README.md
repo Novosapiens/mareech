@@ -96,4 +96,4 @@ It is moving to run them through mareech: Neev keeps its own scheduling, test pi
 ## Status
 
 0.1.0: early.
-Tried on macOS; CI runs its tests on Linux.
+Its tests pass on macOS and Linux.
