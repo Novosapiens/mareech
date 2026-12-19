@@ -2,9 +2,9 @@
 # install.sh: finds or installs mutation_test (domohuhn/mutation-test, BSD-3-Clause), the program
 # that makes the mutants. The pins are in mutation-test.pins: each row a system, a CPU, the
 # release archive's URL and its sha256.
-[[ -n ${_MAARICH_INSTALL:-} ]] && return 0; _MAARICH_INSTALL=1
+[[ -n ${_MAREECH_INSTALL:-} ]] && return 0; _MAREECH_INSTALL=1
 # shellcheck source=lib/common.sh
-source "${MAARICH_HOME}/lib/common.sh"
+source "${MAREECH_HOME}/lib/common.sh"
 
 MUTATION_TEST_VERSION=1.8.1
 
@@ -20,7 +20,7 @@ pin_row() {
     *) return 1 ;;
   esac
   awk -v o="${os}" -v c="${cpu}" '$1 == o && $2 == c { print $3, $4; found = 1; exit } END { exit !found }' \
-    "${MAARICH_HOME}/mutation-test.pins"
+    "${MAREECH_HOME}/mutation-test.pins"
 }
 
 # sha256_of <file>: its sha256.
@@ -38,7 +38,7 @@ install_to() {
   row=$(pin_row) || die 5 "no pinned mutation_test for $(uname -s) $(uname -m): see mutation-test.pins"
   url=${row% *}
   want=${row#* }
-  tmp=$(mktemp -d "${TMPDIR:-/tmp}/maarich-install.XXXXXX")
+  tmp=$(mktemp -d "${TMPDIR:-/tmp}/mareech-install.XXXXXX")
   curl -fsSL -o "${tmp}/mt.tar.gz" "${url}" || { rm -rf "${tmp}"; die 5 "couldn't download ${url}"; }
   got=$(sha256_of "${tmp}/mt.tar.gz")
   if [[ ${got} != "${want}" ]]; then
@@ -53,14 +53,14 @@ install_to() {
 }
 
 # default_dir: where install puts mutation_test when no folder is given.
-default_dir() { echo "${XDG_CACHE_HOME:-${HOME}/.cache}/maarich/mutation-test-${MUTATION_TEST_VERSION}"; }
+default_dir() { echo "${XDG_CACHE_HOME:-${HOME}/.cache}/mareech/mutation-test-${MUTATION_TEST_VERSION}"; }
 
-# find_mutation_test: the mutation_test to run: MAARICH_MUTATION_TEST, else one on PATH, else
+# find_mutation_test: the mutation_test to run: MAREECH_MUTATION_TEST, else one on PATH, else
 # the one install put in its default folder. Fails when there is none.
 find_mutation_test() {
   local d
-  if [[ -n ${MAARICH_MUTATION_TEST:-} ]]; then
-    command -v "${MAARICH_MUTATION_TEST}" || return 1
+  if [[ -n ${MAREECH_MUTATION_TEST:-} ]]; then
+    command -v "${MAREECH_MUTATION_TEST}" || return 1
     return 0
   fi
   command -v mutation_test 2>/dev/null && return 0
@@ -71,7 +71,7 @@ find_mutation_test() {
 
 # cmd_install [<dir>]
 cmd_install() {
-  [[ $# -le 1 ]] || die 2 "usage: maarich install [<dir>]"
+  [[ $# -le 1 ]] || die 2 "usage: mareech install [<dir>]"
   local dir
   dir=${1:-$(default_dir)}
   install_to "${dir}"
