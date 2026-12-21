@@ -34,15 +34,18 @@ bin/mareech run --test "bats tests/" lib/deploy.sh
 bin/mareech changed main | bin/mareech run --test "bats tests/" -    # only the lines changed since main
 ```
 
-`run` first runs your tests once on the unchanged code.
-Then, one line at a time, it makes each mutant, runs your tests, and puts the line back.
+`run` first counts each line's mutants without running any test: a line with none is done.
+Then it runs your tests once on the unchanged code, and mutates the lines in batches: in each, it makes each mutant, runs your tests, and puts the file back.
+A batch holds as many lines as fit in what is left of `--budget` (and in `--batch-seconds`, if given), so the tests run on the unchanged code once a batch, not once a line; a batch the budget cuts short is lost whole, and its lines go to `left.tsv`.
 The report goes to `mareech-report/`:
 
 - `summary.tsv`: for each line, how many mutants were made, how many survived, and how many were invalid.
 - `survivors.md`: each survivor, with its line before and after the change.
 - `invalid.md`: each mutant of a bash file that bash can't parse, with its line before and after.
   mareech doesn't run the tests on these: one that fails says nothing about them, so it isn't counted as caught.
-- `junit/`: the full results as JUnit (a standard test-results file).
+- `times.tsv`: how many seconds the tests ran on mutants, on the unchanged code, and in batches the budget cut short.
+- `left.tsv`: the lines the budget left untested.
+- `junit/`: the full results as JUnit (a standard test-results file), one file per batch.
 
 ### Which tests catch which mutants
 
@@ -76,7 +79,7 @@ Each release has one tarball, `mareech-<version>.tar.gz`, holding `bin/`, `lib/`
 Its sha256 is in the release notes and in `mareech-<version>.tar.gz.sha256`, so another project can pin one version and check it:
 
 ```bash
-v=0.2.1
+v=0.3.0
 curl -fsSLO "https://github.com/Novosapiens/mareech/releases/download/v${v}/mareech-${v}.tar.gz"
 echo "<sha256 from the release>  mareech-${v}.tar.gz" | sha256sum -c -
 tar -xzf "mareech-${v}.tar.gz" && "mareech-${v}/bin/mareech" install
@@ -123,7 +126,7 @@ Neev keeps its own scheduling, test picking and issue filing; mareech is the par
 
 ## Status
 
-0.2.1: early.
+0.3.0: early.
 Its tests pass on macOS and Linux.
 
 ## License

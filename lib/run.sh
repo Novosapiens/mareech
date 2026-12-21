@@ -1,13 +1,20 @@
 # shellcheck shell=bash
-# run.sh: mareech run: mutates the targets' code lines one line at a time with mutation_test,
-# runs the test command against each mutant, and writes the report.
+# run.sh: mareech run: mutates the targets' code lines with mutation_test, runs the test command
+# against each mutant, and writes the report.
 #
-# Before any mutant, the test command runs once on the unchanged code (the baseline): if it fails,
-# nothing is mutated (exit 4), since a test that already fails can't catch anything. Each
-# mutant's test run may take 3 times as long as the baseline (at least 10 seconds), so a mutant
-# that makes the code hang counts as caught. Each file is copied before its line is mutated and
-# put back after, also when mareech is stopped. A bash mutant that bash can't parse is not run:
-# it is invalid, not caught, since its failing says nothing about the tests.
+# First mutation_test's dry run counts each line's mutants, running no test: a line with none is
+# done, with 0 mutants. If any line has a mutant, the test command runs once on the unchanged code
+# (the baseline): if it fails, nothing is mutated (exit 4), since a test that already fails can't
+# catch anything. Each mutant's test run may take 3 times as long as the baseline (at least 10
+# seconds), so a mutant that makes the code hang counts as caught.
+#
+# The lines are mutated in batches, one call of mutation_test each, since every call first runs
+# the tests on the unchanged code again. A batch holds lines with the same rules, as many as fit
+# in what is left of the budget and in --batch-seconds, counting a baseline's time for each mutant
+# and one run on the unchanged code; a batch the budget cuts short is lost whole, its lines going
+# to left.tsv. Each file is copied before it is mutated and put back after, also when mareech is
+# stopped. A bash mutant that bash can't parse is not run: it is invalid, not caught, since its
+# failing says nothing about the tests.
 #
 # --test may be given more than once. Without --matrix the tests run in order and a mutant's run
 # stops at the first that fails. With --matrix every test runs against every mutant, each with its
@@ -83,12 +90,22 @@ add_rows() {
 
 # baseline [<script> [<log> [<name>]]]: runs the tests (default TMP/test.sh) once on the unchanged
 # code; prints the timeout for each mutant's run of them.
+
+# spend <on> <seconds>: adds <seconds> to what the tests' time went on: mutants, unchanged (runs
+# on the unchanged code) or cut (batches the budget cut short).
+spend() { printf '%s\t%s\n' "$1" "$2" >>"${MAREECH_TMP}/times"; }
+
+# baseline [<script> [<log> [<name>]]]: runs the tests (default TMP/test.sh) once on the unchanged
+# code; prints the timeout for each mutant's run of them, and adds the seconds it took to
+# TMP/took.
 baseline() {
   local script=${1:-${MAREECH_TMP}/test.sh} log=${2:-${OUT}/baseline.log} name=${3:-the tests}
   local before took status=0 left
   left=$(left_in_budget)
   before=${SECONDS}
   within "${left}" bash "${script}" >"${log}" 2>&1 || status=$?
+  took=$((SECONDS - before))
+  spend unchanged "${took}"
   if [[ ${status} -eq 124 && ${left} -gt 0 ]]; then
     die 3 "the budget (${BUDGET}s) ran out while ${name} ran on the unchanged code, so nothing was tested: give a bigger --budget, or fewer tests in --test"
   fi
@@ -96,38 +113,140 @@ baseline() {
     tail -n 20 "${log}" >&2 || true
     die 4 "${name} fail on the unchanged code (exit ${status}), so no mutant can be checked: see ${log}"
   fi
-  took=$((SECONDS - before))
+  [[ ${took} -gt 0 ]] || took=1
+  echo "${took}" >>"${MAREECH_TMP}/took"
   took=$((3 * took))
   [[ ${took} -ge 10 ]] || took=10
   echo "${took}"
 }
 
-# check_script <file> <line> <language>: writes TMP/check.sh, what mutation_test runs for each
-# mutant: for bash, a mutant bash can't parse has its line added to TMP/invalid and fails without
-# running the tests; then the tests. With --matrix, every test runs, each within its own timeout,
-# and each adds a row "<file><TAB><line><TAB><n><TAB><mutant><TAB><test number><TAB>killed|survived"
-# to TMP/matrix, where <n> counts the line's mutants and <mutant> is the mutated line. A run on the
-# unchanged line (mutation_test makes one) runs the tests as without --matrix and adds no row.
-check_script() {
-  : >"${MAREECH_TMP}/invalid"
-  : >"${MAREECH_TMP}/count"
+# call_tool <rows> <rules> <command> <timeout> [<flag>]: mutation_test (with <flag>) on the lines
+# of <rows> ("<file><TAB><line>..." each), with <rules> (a rules file, or builtin), in what is left
+# of the budget; its JUnit to TMP/report.xml. 124 when the budget cuts it short; 1, with a
+# message, when it writes no report.
+call_tool() {
+  local left status=0 found rules=() xcmd
+  [[ $2 == builtin ]] || rules=(--rules "$2")
+  rm -rf "${MAREECH_TMP}/out" "${MAREECH_TMP}/report.xml"
+  mkdir -p "${MAREECH_TMP}/out"
+  xcmd=$(xml_text "$3")
+  # Each file once, with a <lines> range for each of its lines.
   {
-    if [[ $3 == bash ]]; then
-      printf 'if ! bash -n %q 2>/dev/null; then sed -n %q %q >>%q; exit 1; fi\n' \
-        "${ROOT}/$1" "$2p" "${ROOT}/$1" "${MAREECH_TMP}/invalid"
-    fi
-    if [[ ${MATRIX} != true ]]; then
-      printf 'exec bash %q\n' "${MAREECH_TMP}/test.sh"
-    else
-      printf 'f=%q line=%q file=%q tmp=%q\n' "$1" "$2" "${ROOT}/$1" "${MAREECH_TMP}"
-      cat <<'EOF'
-# mutation_test also runs this on the unchanged line: that run is no mutant, and adds no row.
-if [[ "$(sed -n "${line}p" "${file}")" == "$(sed -n "${line}p" "${tmp}/original")" ]]; then
-  exec bash "${tmp}/test.sh"
+    printf '<?xml version="1.0" encoding="UTF-8"?>\n<mutations version="1.0">\n  <files>\n'
+    awk -F'\t' '
+      function xml(s) { gsub(/&/, "\\&amp;", s); gsub(/</, "\\&lt;", s); gsub(/>/, "\\&gt;", s); return s }
+      !($1 in ranges) { file[++n] = $1 }
+      { ranges[$1] = ranges[$1] "<lines begin=\"" $2 "\" end=\"" $2 "\"/>" }
+      END { for (i = 1; i <= n; i++) print "    <file>" xml(file[i]) ranges[file[i]] "</file>" }' "$1"
+    printf '  </files>\n  <commands><command group="test" expected-return="0" working-directory="." timeout="%s">%s</command></commands>\n</mutations>\n' "$4" "${xcmd}"
+  } >"${MAREECH_TMP}/tool.xml"
+  left=$(left_in_budget)
+  (cd "${ROOT}" && within "${left}" "${MT}" ${5:+"$5"} ${rules[@]+"${rules[@]}"} -f junit -o "${MAREECH_TMP}/out" "${MAREECH_TMP}/tool.xml") \
+    >"${MAREECH_TMP}/tool.log" 2>&1 || status=$?
+  [[ ${status} -ne 124 ]] || return 124
+  found=$(find "${MAREECH_TMP}/out" -name '*.junit.xml' | sed -n 1p)
+  if [[ -z ${found} ]]; then
+    say "mutation_test${5:+ $5} wrote no report for $(cut -f1,2 "$1" | tr '\t' ':' | paste -sd ' ' -) (exit ${status}): $(tail -n 3 "${MAREECH_TMP}/tool.log" | tr '\n' ' ')"
+    return 1
+  fi
+  mv "${found}" "${MAREECH_TMP}/report.xml"
+}
+
+# per_line <junit>: "<file><TAB><line><TAB><mutants><TAB><survivors>" for each line with a mutant
+# in <junit> (each mutant is a testcase named Line<line>_..., whose classname is its file).
+per_line() {
+  awk '
+    function unxml(s) { gsub(/&lt;/, "<", s); gsub(/&gt;/, ">", s); gsub(/&quot;/, "\"", s); gsub(/&apos;/, "\047", s); gsub(/&amp;/, "\\&", s); return s }
+    /<testcase / {
+      match($0, /name="Line[0-9]+_/); line = substr($0, RSTART + 10, RLENGTH - 11) + 0
+      match($0, /classname="[^"]*"/); file = unxml(substr($0, RSTART + 11, RLENGTH - 12))
+      key = file "\t" line
+      if (!(key in m)) order[++n] = key
+      m[key]++
+    }
+    /type="undetected"/ { s[key]++ }
+    END { for (i = 1; i <= n; i++) printf "%s\t%d\t%d\n", order[i], m[order[i]], s[order[i]] + 0 }' "$1"
+}
+
+# survivors <junit> <file> <line>: each survivor of <file>'s <line>, as markdown.
+survivors() {
+  awk -v f="$2" -v l="$3" '
+    /type="undetected"/ { on = 1; text = ""; next }
+    on && /<\/failure>/ { on = 0; if (file == f && line == l) printf "---\n%s", text; next }
+    on { text = text $0 "\n" }
+    on && /^File: / { file = substr($0, 7) }
+    on && /^Line: / { line = substr($0, 7) }' "$1" \
+    | sed -e 's/&lt;/</g' -e 's/&gt;/>/g' -e 's/&quot;/"/g' -e "s/&apos;/'/g" -e 's/&amp;/\&/g'
+}
+
+# count_mutants: TMP/queue, a row for each of TMP/lines' lines, in order:
+# "<file><TAB><line><TAB><its mutants><TAB><rules><TAB><language>", counted by mutation_test's dry
+# run (-d), which runs no test. A file whose mutants it can't count goes to TMP/uncounted. 124
+# when the budget runs out.
+count_mutants() {
+  local f rules lang status
+  : >"${MAREECH_TMP}/counted"
+  : >"${MAREECH_TMP}/uncounted"
+  awk -F'\t' '!seen[$1 FS $3 FS $4]++ { print $1 "\t" $3 "\t" $4 }' "${MAREECH_TMP}/lines" >"${MAREECH_TMP}/groups"
+  while IFS=$'\t' read -r f rules lang; do
+    awk -F'\t' -v f="${f}" -v r="${rules}" '$1 == f && $3 == r' "${MAREECH_TMP}/lines" >"${MAREECH_TMP}/asked"
+    status=0
+    call_tool "${MAREECH_TMP}/asked" "${rules}" true 60 -d </dev/null || status=$?
+    [[ ${status} -ne 124 ]] || return 124
+    if [[ ${status} -ne 0 ]]; then cut -f1,2 "${MAREECH_TMP}/asked" >>"${MAREECH_TMP}/uncounted"; continue; fi
+    per_line "${MAREECH_TMP}/report.xml" | awk -F'\t' -v r="${rules}" '{ print $1 "\t" $2 "\t" $3 "\t" r }' >>"${MAREECH_TMP}/counted"
+  done <"${MAREECH_TMP}/groups"
+  awk -F'\t' -v counted="${MAREECH_TMP}/counted" -v uncounted="${MAREECH_TMP}/uncounted" '
+    BEGIN {
+      while ((getline r < counted) > 0) { split(r, p, "\t"); n[p[1] "\t" p[2] "\t" p[4]] = p[3] }
+      while ((getline r < uncounted) > 0) skip[r] = 1
+    }
+    ($1 "\t" $2) in skip { next }
+    { printf "%s\t%s\t%d\t%s\t%s\n", $1, $2, n[$1 "\t" $2 "\t" $3] + 0, $3, $4 }' "${MAREECH_TMP}/lines" >"${MAREECH_TMP}/queue"
+}
+
+# next_batch <seconds> <limit>: moves the next batch from TMP/queue to TMP/batch: the first rows
+# with one rules file and language whose mutants, at <seconds> each, and one run on the unchanged
+# code fit in <limit> seconds (0: no limit); always at least one row with mutants. A row with no
+# mutant costs no run, so it always fits.
+next_batch() {
+  : >"${MAREECH_TMP}/rest"
+  awk -F'\t' -v each="$1" -v limit="$2" -v rest="${MAREECH_TMP}/rest" '
+    !full && $3 == 0 { print; next }
+    !full && (kind == "" || $4 FS $5 == kind) {
+      if (n == 0 || limit == 0 || (n + $3 + 1) * each <= limit) { kind = $4 FS $5; n += $3; print; next }
+      full = 1
+    }
+    { print > rest }' "${MAREECH_TMP}/queue" >"${MAREECH_TMP}/batch"
+  mv "${MAREECH_TMP}/rest" "${MAREECH_TMP}/queue"
+}
+
+# check_script <language>: writes TMP/check.sh, what mutation_test runs for each mutant of the
+# batch whose files TMP/files lists ("<file><TAB><path><TAB><copy of the original>"). It finds the
+# file and line the mutant changed; none, on the run mutation_test makes on the unchanged code,
+# which only runs the tests. For bash, a mutant bash can't parse adds
+# "<file><TAB><line><TAB><mutant>" to TMP/invalid and fails without running the tests. Then the
+# tests; with --matrix, every test, each within its own timeout, each adding a row
+# "<file><TAB><line><TAB><n><TAB><mutant><TAB><test number><TAB>killed|survived" to TMP/matrix,
+# where <n> counts the line's mutants and <mutant> is the mutated line.
+check_script() {
+  {
+    printf 'tmp=%q lang=%q matrix=%q\n' "${MAREECH_TMP}" "$1" "${MATRIX}"
+    cat <<'EOS'
+changed=""
+while IFS=$'\t' read -r f path orig; do
+  if ! cmp -s "${path}" "${orig}"; then changed=1; break; fi
+done <"${tmp}/files"
+[[ -n ${changed} ]] || exec bash "${tmp}/test.sh"
+line=$(awk 'NR == FNR { a[FNR] = $0; n = FNR; next } FNR > n || a[FNR] != $0 { print FNR; found = 1; exit } END { if (!found) print n }' "${orig}" "${path}")
+mutant=$(sed -n "${line}p" "${path}" | tr '\t' ' ' | sed -e 's/^ *//' -e 's/ *$//')
+if [[ ${lang} == bash ]] && ! bash -n "${path}" 2>/dev/null; then
+  printf '%s\t%s\t%s\n' "${f}" "${line}" "$(sed -n "${line}p" "${path}")" >>"${tmp}/invalid"
+  exit 1
 fi
-echo >>"${tmp}/count"
-n=$(wc -l <"${tmp}/count" | tr -d ' ')
-mutant=$(sed -n "${line}p" "${file}" | tr '\t' ' ' | sed -e 's/^ *//' -e 's/ *$//')
+[[ ${matrix} == true ]] || exec bash "${tmp}/test.sh"
+printf '%s\t%s\n' "${f}" "${line}" >>"${tmp}/count"
+n=$(awk -F'\t' -v f="${f}" -v l="${line}" '$1 == f && $2 == l { n++ } END { print n + 0 }' "${tmp}/count")
 caught=0
 while IFS=$'\t' read -r i limit; do
   s=0
@@ -141,65 +260,63 @@ while IFS=$'\t' read -r i limit; do
   printf '%s\t%s\t%s\t%s\t%s\t%s\n' "${f}" "${line}" "${n}" "${mutant}" "${i}" "${result}" >>"${tmp}/matrix"
 done <"${tmp}/limits"
 exit "${caught}"
-EOF
-    fi
+EOS
   } >"${MAREECH_TMP}/check.sh"
 }
 
-# invalid <file> <line>: each mutant of TMP/invalid as markdown, as survivors prints them.
+# invalid <file> <line>: each mutant of TMP/invalid on <file>'s <line> as markdown, as survivors
+# prints them; the original line from TMP/files' copy.
 invalid() {
-  local before mutation
-  before=$(sed -n "$2p" "${MAREECH_TMP}/original")
-  while IFS= read -r mutation; do
-    printf -- '---\nFile: %s\nLine: %s\nOriginal line:   %s\nMutation:        %s\n' "$1" "$2" "${before}" "${mutation}"
-  done <"${MAREECH_TMP}/invalid"
+  local orig before mutation
+  orig=$(awk -F'\t' -v f="$1" '$1 == f { print $3; exit }' "${MAREECH_TMP}/files")
+  before=$(sed -n "$2p" "${orig}")
+  awk -F'\t' -v f="$1" -v l="$2" '$1 == f && $2 == l { sub(/^[^\t]*\t[^\t]*\t/, ""); print }' "${MAREECH_TMP}/invalid" \
+    | while IFS= read -r mutation; do
+        printf -- '---\nFile: %s\nLine: %s\nOriginal line:   %s\nMutation:        %s\n' "$1" "$2" "${before}" "${mutation}"
+      done
 }
 
-# mutate <file> <line> <rules> <timeout> <k> <language>: mutation_test on <file>'s <line>, its
-# JUnit to OUT/junit/<k>.junit.xml. Fails when it wrote no report; 124 when the budget cut it short.
+# put_back: copies each file of the batch back from its copy.
+put_back() {
+  local f path orig
+  [[ -s "${MAREECH_TMP}/files" ]] || return 0
+  while IFS=$'\t' read -r f path orig; do cp -p "${orig}" "${path}"; done <"${MAREECH_TMP}/files"
+  : >"${MAREECH_TMP}/files"
+}
+
+# mutate <timeout> <k>: the mutants of TMP/batch's lines, in one call of mutation_test, which runs
+# the tests on the unchanged code once and then on each mutant; its JUnit to OUT/junit/<k>.junit.xml.
+# Fails as call_tool does. Every file is put back after.
 mutate() {
-  local f=$1 line=$2 rules=() status=0 report left xf
-  [[ $3 == builtin ]] || rules=(--rules "$3")
-  rm -rf "${MAREECH_TMP}/out"
-  mkdir -p "${MAREECH_TMP}/out"
-  check_script "${f}" "${line}" "$6"
-  xf=$(xml_text "${f}")
-  cat >"${MAREECH_TMP}/line.xml" <<EOF
-<?xml version="1.0" encoding="UTF-8"?>
-<mutations version="1.0">
-  <files><file>${xf}<lines begin="${line}" end="${line}"/></file></files>
-  <commands><command group="test" expected-return="0" working-directory="." timeout="$4">bash ${MAREECH_TMP}/check.sh</command></commands>
-</mutations>
-EOF
-  cp -p "${ROOT}/${f}" "${MAREECH_TMP}/original"
-  RESTORE="${ROOT}/${f}"
-  left=$(left_in_budget)
-  (cd "${ROOT}" && within "${left}" "${MT}" ${rules[@]+"${rules[@]}"} -f junit -o "${MAREECH_TMP}/out" "${MAREECH_TMP}/line.xml") \
-    >"${MAREECH_TMP}/mutate.log" 2>&1 || status=$?
-  cp -p "${MAREECH_TMP}/original" "${ROOT}/${f}"
-  RESTORE=""
-  [[ ${status} -ne 124 ]] || return 124
-  report=$(find "${MAREECH_TMP}/out" -name '*.junit.xml' | sed -n 1p)
-  if [[ -z ${report} ]]; then
-    say "mutation_test wrote no report for ${f}:${line} (exit ${status}): $(tail -n 3 "${MAREECH_TMP}/mutate.log" | tr '\n' ' ')"
-    return 1
+  local rules lang status=0 before took on=0 f i=0
+  awk -F'\t' '$3 > 0' "${MAREECH_TMP}/batch" >"${MAREECH_TMP}/asked"
+  IFS=$'\t' read -r _ _ _ rules lang <"${MAREECH_TMP}/asked"
+  : >"${MAREECH_TMP}/invalid"
+  : >"${MAREECH_TMP}/files"
+  mkdir -p "${MAREECH_TMP}/originals"
+  cut -f1 "${MAREECH_TMP}/asked" | awk '!seen[$0]++' >"${MAREECH_TMP}/batch_files"
+  while IFS= read -r f; do
+    i=$((i + 1))
+    cp -p "${ROOT}/${f}" "${MAREECH_TMP}/originals/${i}"
+    printf '%s\t%s\t%s\n' "${f}" "${ROOT}/${f}" "${MAREECH_TMP}/originals/${i}" >>"${MAREECH_TMP}/files"
+  done <"${MAREECH_TMP}/batch_files"
+  check_script "${lang}"
+  before=${SECONDS}
+  call_tool "${MAREECH_TMP}/asked" "${rules}" "bash ${MAREECH_TMP}/check.sh" "$1" </dev/null || status=$?
+  took=$((SECONDS - before))
+  cp "${MAREECH_TMP}/files" "${MAREECH_TMP}/batch_copies"
+  put_back
+  if [[ ${status} -eq 124 ]]; then spend cut "${took}"; return 124; fi
+  if [[ ${status} -eq 0 ]]; then
+    # Each mutant's own time is in the JUnit; the rest of the call is the run on the unchanged code.
+    on=$(awk -v most="${took}" '
+      /<testcase / && match($0, / time="[0-9.eE+-]+"/) { s += substr($0, RSTART + 7, RLENGTH - 8) }
+      END { s = int(s + 0.5); print (s > most + 0 ? most : s) }' "${MAREECH_TMP}/report.xml")
+    mv "${MAREECH_TMP}/report.xml" "${OUT}/junit/$2.junit.xml"
   fi
-  mv "${report}" "${OUT}/junit/$5.junit.xml"
-}
-
-# count <junit> <what>: the report's mutants (testcases), or its survivors (undetected failures).
-count() {
-  local pattern='<testcase '
-  [[ $2 == mutants ]] || pattern='type="undetected"'
-  local n
-  n=$(grep -o "${pattern}" "$1" | wc -l) || true
-  echo $((n + 0))
-}
-
-# survivors <junit>: each survivor's File, Line, Original line and Mutation, as markdown.
-survivors() {
-  awk '/type="undetected"/ { on = 1; print "---"; next } on && /<\/failure>/ { on = 0; next } on' "$1" \
-    | sed -e 's/&lt;/</g' -e 's/&gt;/>/g' -e 's/&quot;/"/g' -e "s/&apos;/'/g" -e 's/&amp;/\&/g'
+  spend mutants "${on}"
+  spend unchanged "$((took - on))"
+  return "${status}"
 }
 
 # matrix_reports: OUT/matrix.tsv from TMP/matrix, with each test's command in place of its number,
@@ -219,17 +336,27 @@ matrix_reports() {
     }' "${MAREECH_TMP}/matrix" >"${OUT}/tests.tsv"
 }
 
-# restore_on_exit: puts back a file being mutated when mareech stops partway.
+# times_report: OUT/times.tsv, the seconds the tests' runs took, by what they ran on.
+times_report() {
+  awk -F'\t' -v OFS='\t' '
+    { t[$1] += $2 }
+    END { print "on", "seconds"; print "mutants", t["mutants"] + 0; print "unchanged", t["unchanged"] + 0; print "cut", t["cut"] + 0 }' \
+    "${MAREECH_TMP}/times" >"${OUT}/times.tsv"
+}
+
+# restore_on_exit: puts back the files being mutated when mareech stops partway.
 restore_on_exit() {
-  if [[ -n ${RESTORE:-} && -f "${MAREECH_TMP}/original" ]]; then cp -p "${MAREECH_TMP}/original" "${RESTORE}"; fi
+  if [[ -n ${MAREECH_TMP:-} && -d ${MAREECH_TMP} ]]; then put_back || true; fi
   rm -rf "${MAREECH_TMP}"
 }
 
-# cmd_run --test <command> [--test <command>]... [--matrix] [--root <dir>] [--out <dir>] [--budget <seconds>] [--rules <file>]
-#         [--fail-on-survivors] <target>...
+# cmd_run --test <command> [--test <command>]... [--matrix] [--root <dir>] [--out <dir>]
+#         [--budget <seconds>] [--batch-seconds <seconds>] [--rules <file>] [--fail-on-survivors]
+#         <target>...
 cmd_run() {
   local tests=() root=. out=mareech-report forced="" fail_on=false targets=() t total=0 tried=0 failed=0
-  local cut=0 mutants=0 survived=0 broken=0 k=0 timeout f line rules lang status m s i limit name
+  local cut=0 mutants=0 survived=0 broken=0 k=0 timeout=10 each=0 f line m s i limit name status
+  local most=0 left n lines_n
   BUDGET=0 MATRIX=false
   while [[ $# -gt 0 ]]; do
     case $1 in
@@ -238,6 +365,7 @@ cmd_run() {
       --root) [[ $# -ge 2 ]] || die 2 "--root needs a folder"; root=$2; shift 2 ;;
       --out) [[ $# -ge 2 ]] || die 2 "--out needs a folder"; out=$2; shift 2 ;;
       --budget) [[ $# -ge 2 && $2 =~ ^[0-9]+$ ]] || die 2 "--budget needs a number of seconds"; BUDGET=$2; shift 2 ;;
+      --batch-seconds) [[ $# -ge 2 && $2 =~ ^[0-9]+$ ]] || die 2 "--batch-seconds needs a number of seconds"; most=$2; shift 2 ;;
       --rules) [[ $# -ge 2 && -f $2 ]] || die 2 "--rules needs a rules file"; forced=$(cd "$(dirname "$2")" && pwd)/${2##*/}; shift 2 ;;
       --fail-on-survivors) fail_on=true; shift ;;
       -) targets+=(-); shift ;;
@@ -253,7 +381,7 @@ cmd_run() {
   rm -rf "${OUT}/junit" "${OUT}/matrix.tsv" "${OUT}/tests.tsv" "${OUT}"/baseline.*.log
   mkdir -p "${OUT}/junit"
   MAREECH_TMP=$(mktemp -d "${TMPDIR:-/tmp}/mareech.XXXXXX")
-  RESTORE=""
+  : >"${MAREECH_TMP}/files"
   trap restore_on_exit EXIT
   trap 'exit 130' INT TERM
   MT=$(find_mutation_test) || die 5 "no mutation_test: run \`mareech install\`, put it on PATH, or set MAREECH_MUTATION_TEST"
@@ -262,12 +390,28 @@ cmd_run() {
   for t in "${targets[@]}"; do
     if [[ ${t} == - ]]; then add_rows "${ROOT}" "${forced}"; else add_target "${ROOT}" "${t}" "${forced}"; fi
   done
+  # A line given twice is mutated once.
+  awk -F'\t' '!seen[$1 FS $2]++' "${MAREECH_TMP}/lines" >"${MAREECH_TMP}/unique" && mv "${MAREECH_TMP}/unique" "${MAREECH_TMP}/lines"
   total=$(wc -l <"${MAREECH_TMP}/lines" | tr -d ' ')
   printf 'file\tline\tmutants\tsurvivors\tinvalid\n' >"${OUT}/summary.tsv"
   : >"${OUT}/survivors.md"
   : >"${OUT}/invalid.md"
   : >"${OUT}/left.tsv"
-  if [[ ${total} -eq 0 ]]; then say "no code line to mutate in the targets"; return 0; fi
+  : >"${MAREECH_TMP}/times"
+  : >"${MAREECH_TMP}/took"
+  : >"${MAREECH_TMP}/matrix"
+  : >"${MAREECH_TMP}/count"
+  if [[ ${total} -eq 0 ]]; then say "no code line to mutate in the targets"; times_report; return 0; fi
+
+  say "counting the mutants of ${total} line(s)"
+  status=0
+  count_mutants || status=$?
+  if [[ ${status} -eq 124 ]]; then
+    cut -f1,2 "${MAREECH_TMP}/lines" >>"${OUT}/left.tsv"
+    times_report
+    die 3 "the budget (${BUDGET}s) ran out while counting the mutants, so nothing was tested: give a bigger --budget"
+  fi
+  failed=$(wc -l <"${MAREECH_TMP}/uncounted" | tr -d ' ')
 
   : >"${MAREECH_TMP}/names"
   for i in "${!tests[@]}"; do
@@ -280,52 +424,82 @@ cmd_run() {
   else
     for i in "${!tests[@]}"; do printf 'bash %q || exit\n' "${MAREECH_TMP}/test.$((i + 1)).sh"; done >"${MAREECH_TMP}/test.sh"
   fi
-  if [[ ${MATRIX} == true ]]; then
-    : >"${MAREECH_TMP}/matrix"
-    : >"${MAREECH_TMP}/limits"
-    timeout=10
-    for i in "${!tests[@]}"; do
-      say "running test $((i + 1)) of ${#tests[@]} once on the unchanged code: ${tests[i]}"
-      limit=$(baseline "${MAREECH_TMP}/test.$((i + 1)).sh" "${OUT}/baseline.$((i + 1)).log" "the tests of --test $((i + 1)) (${tests[i]})")
-      printf '%s\t%s\n' "$((i + 1))" "${limit}" >>"${MAREECH_TMP}/limits"
-      timeout=$((timeout + limit))
-    done
-    say "the tests pass; each mutant runs every test (--matrix), up to ${timeout}s in all; ${total} line(s) to mutate"
-  else
-    say "running the tests once on the unchanged code"
-    timeout=$(baseline)
-    say "the tests pass; each mutant's run may take up to ${timeout}s; ${total} line(s) to mutate"
+  n=$(awk -F'\t' '{ n += $3 } END { print n + 0 }' "${MAREECH_TMP}/queue")
+  if [[ ${n} -gt 0 ]]; then
+    if [[ ${MATRIX} == true ]]; then
+      : >"${MAREECH_TMP}/limits"
+      for i in "${!tests[@]}"; do
+        say "running test $((i + 1)) of ${#tests[@]} once on the unchanged code: ${tests[i]}"
+        limit=$(baseline "${MAREECH_TMP}/test.$((i + 1)).sh" "${OUT}/baseline.$((i + 1)).log" "the tests of --test $((i + 1)) (${tests[i]})")
+        printf '%s\t%s\n' "$((i + 1))" "${limit}" >>"${MAREECH_TMP}/limits"
+        timeout=$((timeout + limit))
+      done
+      say "the tests pass; each mutant runs every test (--matrix), up to ${timeout}s in all; ${n} mutant(s) on ${total} line(s)"
+    else
+      say "running the tests once on the unchanged code"
+      timeout=$(baseline)
+      say "the tests pass; each mutant's run may take up to ${timeout}s; ${n} mutant(s) on ${total} line(s)"
+    fi
+    each=$(awk '{ s += $1 } END { print s + 0 }' "${MAREECH_TMP}/took")
   fi
 
-  while IFS=$'\t' read -r f line rules lang; do
+  while [[ -s "${MAREECH_TMP}/queue" ]]; do
     if [[ ${BUDGET} -gt 0 && ${SECONDS} -ge ${BUDGET} ]]; then
-      printf '%s\t%s\n' "${f}" "${line}" >>"${OUT}/left.tsv"; cut=$((cut + 1)); continue
+      cut -f1,2 "${MAREECH_TMP}/queue" >>"${OUT}/left.tsv"
+      cut=$((cut + $(wc -l <"${MAREECH_TMP}/queue")))
+      break
     fi
-    k=$((k + 1))
+    limit=${most}
+    if [[ ${BUDGET} -gt 0 ]]; then
+      left=$((BUDGET - SECONDS))
+      [[ ${limit} -gt 0 && ${limit} -lt ${left} ]] || limit=${left}
+    fi
+    next_batch "${each}" "${limit}"
+    n=$(awk -F'\t' '{ n += $3 } END { print n + 0 }' "${MAREECH_TMP}/batch")
+    lines_n=$(wc -l <"${MAREECH_TMP}/batch" | tr -d ' ')
     status=0
-    mutate "${f}" "${line}" "${rules}" "${timeout}" "${k}" "${lang}" </dev/null || status=$?
-    if [[ ${status} -eq 124 ]]; then
-      printf '%s\t%s\n' "${f}" "${line}" >>"${OUT}/left.tsv"; cut=$((cut + 1)); continue
+    if [[ ${n} -gt 0 ]]; then
+      k=$((k + 1))
+      mutate "${timeout}" "${k}" || status=$?
     fi
-    if [[ ${status} -ne 0 ]]; then failed=$((failed + 1)); continue; fi
-    tried=$((tried + 1))
-    m=$(count "${OUT}/junit/${k}.junit.xml" mutants)
-    s=$(count "${OUT}/junit/${k}.junit.xml" survivors)
-    i=$(wc -l <"${MAREECH_TMP}/invalid" | tr -d ' ')
-    mutants=$((mutants + m))
-    survived=$((survived + s))
-    broken=$((broken + i))
-    printf '%s\t%s\t%s\t%s\t%s\n' "${f}" "${line}" "${m}" "${s}" "${i}" >>"${OUT}/summary.tsv"
-    [[ ${s} -eq 0 ]] || survivors "${OUT}/junit/${k}.junit.xml" >>"${OUT}/survivors.md"
-    [[ ${i} -eq 0 ]] || invalid "${f}" "${line}" >>"${OUT}/invalid.md"
-  done <"${MAREECH_TMP}/lines"
+    if [[ ${status} -eq 124 ]]; then
+      cut -f1,2 "${MAREECH_TMP}/batch" "${MAREECH_TMP}/queue" >>"${OUT}/left.tsv"
+      cut=$((cut + lines_n + $(wc -l <"${MAREECH_TMP}/queue")))
+      : >"${MAREECH_TMP}/queue"
+      break
+    fi
+    if [[ ${status} -ne 0 ]]; then
+      failed=$((failed + $(awk -F'\t' '$3 > 0' "${MAREECH_TMP}/batch" | wc -l)))
+      awk -F'\t' '$3 == 0' "${MAREECH_TMP}/batch" >"${MAREECH_TMP}/done"
+    else
+      cp "${MAREECH_TMP}/batch" "${MAREECH_TMP}/done"
+    fi
+    [[ ${n} -eq 0 ]] || per_line "${OUT}/junit/${k}.junit.xml" >"${MAREECH_TMP}/results" 2>/dev/null || : >"${MAREECH_TMP}/results"
+    [[ ${n} -gt 0 ]] || : >"${MAREECH_TMP}/results"
+    while IFS=$'\t' read -r f line _; do
+      tried=$((tried + 1))
+      read -r m s < <(awk -F'\t' -v f="${f}" -v l="${line}" '$1 == f && $2 == l { print $3, $4; found = 1 } END { if (!found) print 0, 0 }' "${MAREECH_TMP}/results")
+      i=$(awk -F'\t' -v f="${f}" -v l="${line}" '$1 == f && $2 == l { n++ } END { print n + 0 }' "${MAREECH_TMP}/invalid" 2>/dev/null || echo 0)
+      mutants=$((mutants + m))
+      survived=$((survived + s))
+      broken=$((broken + i))
+      printf '%s\t%s\t%s\t%s\t%s\n' "${f}" "${line}" "${m}" "${s}" "${i}" >>"${OUT}/summary.tsv"
+      [[ ${s} -eq 0 ]] || survivors "${OUT}/junit/${k}.junit.xml" "${f}" "${line}" >>"${OUT}/survivors.md"
+      if [[ ${i} -gt 0 ]]; then
+        cp "${MAREECH_TMP}/batch_copies" "${MAREECH_TMP}/files"
+        invalid "${f}" "${line}" >>"${OUT}/invalid.md"
+        : >"${MAREECH_TMP}/files"
+      fi
+    done <"${MAREECH_TMP}/done"
+  done
 
+  times_report
   say "${tried} of ${total} line(s) mutated, ${mutants} mutant(s), ${survived} survived$( [[ ${broken} -eq 0 ]] || echo ", ${broken} invalid (not valid bash, so not run: ${OUT}/invalid.md)")$( [[ ${cut} -eq 0 ]] || echo "; the budget ran out with ${cut} line(s) left (${OUT}/left.tsv)")$( [[ ${failed} -eq 0 ]] || echo "; mutation_test failed on ${failed} line(s)")"
   if [[ ${MATRIX} == true ]]; then
     matrix_reports
-    say "report: ${OUT}/summary.tsv, ${OUT}/survivors.md, ${OUT}/matrix.tsv, ${OUT}/tests.tsv"
+    say "report: ${OUT}/summary.tsv, ${OUT}/survivors.md, ${OUT}/times.tsv, ${OUT}/matrix.tsv, ${OUT}/tests.tsv"
   else
-    say "report: ${OUT}/summary.tsv, ${OUT}/survivors.md"
+    say "report: ${OUT}/summary.tsv, ${OUT}/survivors.md, ${OUT}/times.tsv"
   fi
   if [[ ${tried} -eq 0 ]]; then
     die 3 "there were ${total} line(s) to mutate, but none was: nothing was tested"

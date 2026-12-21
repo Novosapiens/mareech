@@ -41,7 +41,7 @@ usage() {
 mareech: mutation testing for shell scripts (and Python and Ruby).
 
   mareech run --test <command> [options] <target>...
-      Mutates each target's code lines, one line at a time, and runs <command> against each
+      Mutates each target's code lines, in batches, and runs <command> against each
       mutant. A target is <file>, <file>:<line> or <file>:<from>-<to>; "-" reads
       "<file><TAB><line>" rows from stdin (as `mareech changed` prints them).
       --test <command>      a test command, run with bash from --root (required; give it more
@@ -52,6 +52,8 @@ mareech: mutation testing for shell scripts (and Python and Ruby).
       --root <dir>          the project's folder; targets are relative to it (default .)
       --out <dir>           where the report goes (default mareech-report)
       --budget <seconds>    stop starting new lines after this long (default: no limit)
+      --batch-seconds <s>   the most time a batch of lines may take: each mutant counted at
+                            the baseline's time (default: what is left of the budget)
       --rules <file>        use this rules file for every target, instead of each language's
       --fail-on-survivors   exit 1 when a mutant survives
   mareech changed <since> [--root <dir>]
@@ -67,7 +69,9 @@ mareech: mutation testing for shell scripts (and Python and Ruby).
   mareech version
 
 The report: <out>/summary.tsv (file, line, mutants, survivors), <out>/survivors.md (each survivor
-with its line before and after), <out>/junit/ (mutation_test's JUnit, one file per line).
+with its line before and after), <out>/times.tsv (seconds spent on mutants, on the unchanged code, and in
+batches cut short), <out>/left.tsv (lines the budget left), <out>/junit/ (mutation_test's JUnit,
+one file per batch).
 With --matrix: <out>/matrix.tsv (file, line, mutant, test, killed or survived: one row per mutant
 and test) and <out>/tests.tsv (test, caught, only_caught_by_it).
 EOF
