@@ -44,7 +44,11 @@ mareech: mutation testing for shell scripts (and Python and Ruby).
       Mutates each target's code lines, one line at a time, and runs <command> against each
       mutant. A target is <file>, <file>:<line> or <file>:<from>-<to>; "-" reads
       "<file><TAB><line>" rows from stdin (as `mareech changed` prints them).
-      --test <command>      the test command, run with bash from --root (required)
+      --test <command>      a test command, run with bash from --root (required; give it more
+                            than once for several: they run in order, stopping at the first
+                            that fails)
+      --matrix              run every --test against every mutant, without stopping at the
+                            first that fails, and add matrix.tsv and tests.tsv to the report
       --root <dir>          the project's folder; targets are relative to it (default .)
       --out <dir>           where the report goes (default mareech-report)
       --budget <seconds>    stop starting new lines after this long (default: no limit)
@@ -64,6 +68,8 @@ mareech: mutation testing for shell scripts (and Python and Ruby).
 
 The report: <out>/summary.tsv (file, line, mutants, survivors), <out>/survivors.md (each survivor
 with its line before and after), <out>/junit/ (mutation_test's JUnit, one file per line).
+With --matrix: <out>/matrix.tsv (file, line, mutant, test, killed or survived: one row per mutant
+and test) and <out>/tests.tsv (test, caught, only_caught_by_it).
 EOF
 }
 

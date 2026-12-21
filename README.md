@@ -44,6 +44,24 @@ The report goes to `mareech-report/`:
   mareech doesn't run the tests on these: one that fails says nothing about them, so it isn't counted as caught.
 - `junit/`: the full results as JUnit (a standard test-results file).
 
+### Which tests catch which mutants
+
+By default a mutant's run stops at the first test that catches it, so the report says only whether it was caught.
+Give each test its own `--test` and add `--matrix` to run every test against every mutant:
+
+```bash
+bin/mareech run --matrix --test "bats tests/a.bats" --test "bats tests/b.bats" lib/deploy.sh
+```
+
+This adds two files to the report:
+
+- `matrix.tsv`: one row per mutant and test: the file, the line, the mutant (the changed line), the test, and `killed` or `survived`.
+- `tests.tsv`: for each test, how many mutants it caught (`caught`), and how many no other test caught (`only_caught_by_it`).
+  A test with 0 caught catches no bug; one with 0 only caught by it catches only bugs other tests catch too.
+
+Each test first runs once on its own on the unchanged code, and its run on each mutant may take 3 times as long (at least 10 seconds).
+The full matrix costs a run of every test for every mutant, so it is slower than the default.
+
 Run `bin/mareech help` for every option.
 
 ### Platforms
@@ -58,7 +76,7 @@ Each release has one tarball, `mareech-<version>.tar.gz`, holding `bin/`, `lib/`
 Its sha256 is in the release notes and in `mareech-<version>.tar.gz.sha256`, so another project can pin one version and check it:
 
 ```bash
-v=0.1.0
+v=0.2.0
 curl -fsSLO "https://github.com/Novosapiens/mareech/releases/download/v${v}/mareech-${v}.tar.gz"
 echo "<sha256 from the release>  mareech-${v}.tar.gz" | sha256sum -c -
 tar -xzf "mareech-${v}.tar.gz" && "mareech-${v}/bin/mareech" install
@@ -105,7 +123,7 @@ Neev keeps its own scheduling, test picking and issue filing; mareech is the par
 
 ## Status
 
-0.1.0: early.
+0.2.0: early.
 Its tests pass on macOS and Linux.
 
 ## License
