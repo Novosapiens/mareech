@@ -31,7 +31,7 @@ fi
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/mareech-release.XXXXXX")
 # git archive packs only committed files, with the commit's time.
-git archive --format=tar --prefix="${name}/" HEAD bin lib rules mutation-test.pins README.md \
+git archive --format=tar --prefix="${name}/" HEAD bin lib rules mutation-test.pins README.md LICENSE \
   | gzip -n > "${tmp}/${tarball}"
 (cd "${tmp}" && shasum -a 256 "${tarball}" > "${tarball}.sha256")
 sha=$(cut -d' ' -f1 "${tmp}/${tarball}.sha256")

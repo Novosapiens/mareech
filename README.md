@@ -19,12 +19,16 @@ Shell scripts have no established mutation testing tool.
 Tests written for them often check the script's text, not what it does: they grep a file for a line instead of running it.
 Those tests pass on almost any mutant, so mareech shows them up.
 
-mareech started inside [Neev](https://github.com/Novosapiens/neev), which runs mutants of its own bash code every night.
+mareech started inside Neev, a Novosapiens project that runs mutants of its own bash code every night.
 It now lives here as its own tool, so it can grow and be tried on more projects.
 
 ## Try it
 
+You need bash, `curl`, and on macOS `shasum` (it ships with macOS).
+The examples run their tests with [bats](https://github.com/bats-core/bats-core), but `--test` takes any command.
+
 ```bash
+git clone https://github.com/Novosapiens/mareech.git && cd mareech
 bin/mareech install                       # the pinned mutation_test, checked by its sha256
 bin/mareech run --test "bats tests/" lib/deploy.sh
 bin/mareech changed main | bin/mareech run --test "bats tests/" -    # only the lines changed since main
@@ -60,9 +64,15 @@ The full matrix costs a run of every test for every mutant, so it is slower than
 
 Run `bin/mareech help` for every option.
 
+### Platforms
+
+`install` downloads a pinned `mutation_test` for Linux on x86-64 and for macOS.
+On an Apple silicon Mac it takes the x86-64 build, which Rosetta runs.
+mutation_test publishes no other builds, so on any other machine, build it yourself and point `MAREECH_MUTATION_TEST` at it.
+
 ### Pin a release
 
-Each release has one tarball, `mareech-<version>.tar.gz`, holding `bin/`, `lib/`, `rules/` and `mutation-test.pins`, and nothing else is needed to run it.
+Each release has one tarball, `mareech-<version>.tar.gz`, holding `bin/`, `lib/`, `rules/`, `mutation-test.pins`, `README.md` and `LICENSE`, and nothing else is needed to run it.
 Its sha256 is in the release notes and in `mareech-<version>.tar.gz.sha256`, so another project can pin one version and check it:
 
 ```bash
@@ -93,7 +103,7 @@ mareech adds what it lacks for shell code: rules for bash, picking the code line
 
 The rules in `rules/` come from published tools, and each rule names its source:
 
-- bash: the operators of [bashrs](https://paiml.github.io/bashrs/) `mutate` and of nickromney/platform#209.
+- bash: the operators of [bashrs](https://paiml.github.io/bashrs/) `mutate` and of [nickromney/platform#209](https://github.com/nickromney/platform/pull/209).
 - Python: [mutmut](https://github.com/boxed/mutmut) 3.8.0.
 - Ruby: [mutant](https://github.com/mbj/mutant) v0.17.1.
 
@@ -101,8 +111,8 @@ C-style languages (JavaScript, TypeScript, Go, Java, C and others) use mutation_
 
 ## Who uses it
 
-[Neev](https://github.com/Novosapiens/neev) runs mutants of its own bash code each night, and files an issue for each file whose mutants survive.
-It is moving to run them through mareech: Neev keeps its own scheduling, test picking and issue filing; mareech is the part any project can use.
+Neev runs mutants of its own bash code each night through mareech, and files an issue for each file whose mutants survive.
+Neev keeps its own scheduling, test picking and issue filing; mareech is the part any project can use.
 
 ## Plans
 
@@ -115,3 +125,8 @@ It is moving to run them through mareech: Neev keeps its own scheduling, test pi
 
 0.2.0: early.
 Its tests pass on macOS and Linux.
+
+## License
+
+[MIT](LICENSE), © 2026 Novosapiens.
+mutation_test, which mareech downloads and runs, has its own BSD-3-Clause license.
