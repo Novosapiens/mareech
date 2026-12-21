@@ -3,7 +3,7 @@
 [[ -n ${_MAREECH_COMMON:-} ]] && return 0; _MAREECH_COMMON=1
 
 # shellcheck disable=SC2034 # read by bin/mareech
-MAREECH_VERSION=0.2.0
+MAREECH_VERSION=0.2.1
 
 # die <status> <message>: prints "mareech: <message>" on stderr and exits with <status>.
 die() { echo "mareech: $2" >&2; exit "$1"; }
