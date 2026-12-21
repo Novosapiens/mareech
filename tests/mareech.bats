@@ -157,3 +157,59 @@ mutated() { grep '^Original line:' "${REPORT}/survivors.md" | grep -qF -- "$1"; 
   [ ! -s "${REPORT}/survivors.md" ]
   [ "$(cat "${PROJECT}/seen")" = valid ]
 }
+
+# matrix_row <test> <column>: <test>'s value in <column> (2 caught, 3 only caught by it) of tests.tsv.
+matrix_row() { awk -F'\t' -v t="$1" -v c="$2" '$1 == t { print $c }' "${REPORT}/tests.tsv"; }
+
+@test "--matrix runs every test against every mutant and writes matrix.tsv and tests.tsv" {
+  # Issue: #3
+  printf '[[ $(bash age.sh 30) == "may vote" ]]\n' > "${PROJECT}/adult.sh"
+  run "${MAREECH}" run --matrix --root "${PROJECT}" --out "${REPORT}" \
+    --test "bash runs_it.sh" --test "bash reads_it.sh" --test "bash adult.sh" age.sh
+  [ "${status}" -eq 0 ]
+  [ "$(sed -n 1p "${REPORT}/matrix.tsv")" = "$(printf 'file\tline\tmutant\ttest\tresult')" ]
+  mutants=$(awk -F'\t' 'NR > 1 { m += $3 } END { print m + 0 }' "${REPORT}/summary.tsv")
+  [ "$(awk 'NR > 1' "${REPORT}/matrix.tsv" | wc -l)" -eq $((3 * mutants)) ]
+  grep -qF "$(printf 'age.sh\t6\t[[ $1 -gt 18 ]]\tbash runs_it.sh\tkilled')" "${REPORT}/matrix.tsv"
+  grep -qF "$(printf 'age.sh\t6\t[[ $1 -gt 18 ]]\tbash reads_it.sh\tsurvived')" "${REPORT}/matrix.tsv"
+  [ "$(matrix_row "bash runs_it.sh" 2)" -eq "${mutants}" ]
+}
+
+@test "in tests.tsv a test that catches nothing has 0 caught, and one whose catches are all shared has 0 only caught by it" {
+  # Issue: #3
+  printf '[[ $(bash age.sh 30) == "may vote" ]]\n' > "${PROJECT}/adult.sh"
+  run "${MAREECH}" run --matrix --root "${PROJECT}" --out "${REPORT}" \
+    --test "bash runs_it.sh" --test "bash reads_it.sh" --test "bash adult.sh" age.sh
+  [ "${status}" -eq 0 ]
+  [ "$(matrix_row "bash reads_it.sh" 2)" -eq 0 ]
+  [ "$(matrix_row "bash reads_it.sh" 3)" -eq 0 ]
+  [ "$(matrix_row "bash adult.sh" 2)" -gt 0 ]
+  [ "$(matrix_row "bash adult.sh" 3)" -eq 0 ]
+  [ "$(matrix_row "bash runs_it.sh" 3)" -gt 0 ]
+}
+
+@test "--matrix still counts a mutant no test catches as a survivor, and exits 1 with --fail-on-survivors" {
+  # Issue: #3
+  run "${MAREECH}" run --matrix --fail-on-survivors --root "${PROJECT}" --out "${REPORT}" --test "bash reads_it.sh" age.sh
+  [ "${status}" -eq 1 ]
+  [ -s "${REPORT}/survivors.md" ]
+  ! grep -q killed "${REPORT}/matrix.tsv"
+}
+
+@test "without --matrix there is no matrix.tsv or tests.tsv, and several tests stop at the first that fails" {
+  # Issue: #3
+  run "${MAREECH}" run --root "${PROJECT}" --out "${REPORT}" --test "bash runs_it.sh" --test "bash reads_it.sh" age.sh
+  [ "${status}" -eq 0 ]
+  [ ! -e "${REPORT}/matrix.tsv" ]
+  [ ! -e "${REPORT}/tests.tsv" ]
+  [ ! -s "${REPORT}/survivors.md" ]
+  run "${MAREECH}" run --root "${PROJECT}" --out "${REPORT}" --test "bash runs_it.sh" --test "false" age.sh
+  [ "${status}" -eq 4 ]
+}
+
+@test "--matrix names the test that fails on the unchanged code" {
+  # Issue: #3
+  run "${MAREECH}" run --matrix --root "${PROJECT}" --out "${REPORT}" --test "bash runs_it.sh" --test "false" age.sh
+  [ "${status}" -eq 4 ]
+  [[ ${output} == *"--test 2 (false)"* ]]
+}
