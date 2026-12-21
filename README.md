@@ -76,7 +76,7 @@ Each release has one tarball, `mareech-<version>.tar.gz`, holding `bin/`, `lib/`
 Its sha256 is in the release notes and in `mareech-<version>.tar.gz.sha256`, so another project can pin one version and check it:
 
 ```bash
-v=0.2.0
+v=0.2.1
 curl -fsSLO "https://github.com/Novosapiens/mareech/releases/download/v${v}/mareech-${v}.tar.gz"
 echo "<sha256 from the release>  mareech-${v}.tar.gz" | sha256sum -c -
 tar -xzf "mareech-${v}.tar.gz" && "mareech-${v}/bin/mareech" install
@@ -123,7 +123,7 @@ Neev keeps its own scheduling, test picking and issue filing; mareech is the par
 
 ## Status
 
-0.2.0: early.
+0.2.1: early.
 Its tests pass on macOS and Linux.
 
 ## License
