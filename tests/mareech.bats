@@ -213,3 +213,61 @@ matrix_row() { awk -F'\t' -v t="$1" -v c="$2" '$1 == t { print $c }' "${REPORT}/
   [ "${status}" -eq 4 ]
   [[ ${output} == *"--test 2 (false)"* ]]
 }
+
+@test "a line that gives no mutant runs no test, not even on the unchanged code" {
+  # Issue: #7
+  run "${MAREECH}" run --root "${PROJECT}" --out "${REPORT}" --test "echo run >> runs; bash runs_it.sh" age.sh:3
+  [ "${status}" -eq 0 ]
+  [ "$(sed -n 2p "${REPORT}/summary.tsv")" = "$(printf 'age.sh\t3\t0\t0\t0')" ]
+  [ ! -e "${PROJECT}/runs" ]
+}
+
+@test "lines that fit in one batch run the tests on the unchanged code once for the batch" {
+  # Issue: #7
+  run "${MAREECH}" run --root "${PROJECT}" --out "${REPORT}" --test "echo run >> runs; bash runs_it.sh" age.sh
+  [ "${status}" -eq 0 ]
+  mutants=$(awk -F'\t' 'NR > 1 { m += $3 } END { print m + 0 }' "${REPORT}/summary.tsv")
+  [ "$(awk -F'\t' 'NR > 1 && $3 > 0' "${REPORT}/summary.tsv" | wc -l)" -gt 1 ]
+  # mareech's baseline, mutation_test's one run on the unchanged code, and one run per mutant.
+  [ "$(wc -l < "${PROJECT}/runs")" -eq $((mutants + 2)) ]
+  [ "$(find "${REPORT}/junit" -name '*.junit.xml' | wc -l)" -eq 1 ]
+  [ "$(awk 'NR > 1' "${REPORT}/summary.tsv" | wc -l)" -eq 9 ]
+}
+
+@test "a batch the budget cuts short loses only that batch" {
+  # Issue: #7
+  command -v timeout >/dev/null || skip "needs coreutils timeout"
+  # A mutant of line 12 hangs the tests; --batch-seconds 1 puts each line with mutants in its own batch.
+  run "${MAREECH}" run --root "${PROJECT}" --out "${REPORT}" --budget 8 --batch-seconds 1 \
+    --test 'grep -q "echo \"too young\"" age.sh || sleep 30; bash runs_it.sh' age.sh
+  [ "${status}" -eq 0 ]
+  grep -q "$(printf '^age.sh\t6\t2\t0')" "${REPORT}/summary.tsv"
+  grep -q "$(printf '^age.sh\t10\t1\t0')" "${REPORT}/summary.tsv"
+  ! grep -q "$(printf '^age.sh\t12\t')" "${REPORT}/summary.tsv"
+  grep -qx "$(printf 'age.sh\t12')" "${REPORT}/left.tsv"
+  cmp "${BATS_TEST_DIRNAME}/fixtures/age/age.sh" "${PROJECT}/age.sh"
+}
+
+@test "a mutant bash can't parse is reported on its own line when its batch has several lines" {
+  # Issue: #7
+  printf '%s\n' '<?xml version="1.0" encoding="UTF-8"?>' '<mutations version="1.0"><rules>' \
+    '<literal text="echo &quot;too" id="broken"><mutation text="echo (&quot;too"/></literal>' \
+    '<literal text="-ge 18" id="ge-gt"><mutation text="-gt 18"/></literal>' \
+    '</rules></mutations>' > "${BATS_TEST_TMPDIR}/rules.xml"
+  run "${MAREECH}" run --root "${PROJECT}" --out "${REPORT}" --rules "${BATS_TEST_TMPDIR}/rules.xml" \
+    --test "bash runs_it.sh" age.sh
+  [ "${status}" -eq 0 ]
+  [ "$(find "${REPORT}/junit" -name '*.junit.xml' | wc -l)" -eq 1 ]
+  [ "$(awk -F'\t' 'NR > 1 && $3 > 0 { print $2, $5 }' "${REPORT}/summary.tsv" | tr '\n' ' ')" = "6 0 12 1 " ]
+  grep -qx 'Line: 12' "${REPORT}/invalid.md"
+  grep -qF 'Original line:     echo "too young"' "${REPORT}/invalid.md"
+}
+
+@test "times.tsv says how many seconds went on mutants and on the unchanged code" {
+  # Issue: #7
+  run "${MAREECH}" run --root "${PROJECT}" --out "${REPORT}" --test "sleep 1; bash runs_it.sh" age.sh
+  [ "${status}" -eq 0 ]
+  [ "$(cut -f1 "${REPORT}/times.tsv" | tr '\n' ' ')" = "on mutants unchanged cut " ]
+  [ "$(awk -F'\t' '$1 == "mutants" { print $2 }' "${REPORT}/times.tsv")" -ge 4 ]
+  [ "$(awk -F'\t' '$1 == "unchanged" { print $2 }' "${REPORT}/times.tsv")" -ge 2 ]
+}
