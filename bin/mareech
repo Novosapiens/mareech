@@ -5,6 +5,8 @@
 # domohuhn/mutation-test (mutation_test), with the rules in rules/.
 #
 #   mareech run --test <command> [options] <target>...   mutate lines and run the tests
+#   mareech rewrite --test <command> [options] <target>...  find tests that fail when a formatter
+#                                                          rewrites the code
 #   mareech changed <since> [--root <dir>]                 the code lines changed since a commit
 #   mareech lines <file> [--root <dir>]                    a file's code lines (what run mutates)
 #   mareech language <file> [--root <dir>]                 a file's language and its rules
@@ -13,7 +15,8 @@
 #
 # Run `mareech help` for the options. Exit codes: 0 done; 1 survivors, with --fail-on-survivors;
 # 2 a wrong call; 3 there were lines to mutate but none was (the budget, or the tool failed);
-# 4 the tests fail on the unchanged code; 5 no mutation_test.
+# 4 the tests fail on the unchanged code; 5 no mutation_test. rewrite: 1 a test fails on a rewrite;
+# 3 nothing was tested (no rewrite changed a file, or no tool could run).
 set -euo pipefail
 
 src=${BASH_SOURCE[0]}
@@ -35,6 +38,8 @@ source "${MAREECH_HOME}/lib/lines.sh"
 source "${MAREECH_HOME}/lib/install.sh"
 # shellcheck source=lib/run.sh
 source "${MAREECH_HOME}/lib/run.sh"
+# shellcheck source=lib/rewrite.sh
+source "${MAREECH_HOME}/lib/rewrite.sh"
 
 usage() {
   cat <<'EOF'
@@ -56,6 +61,24 @@ mareech: mutation testing for shell scripts (and Python and Ruby).
                             the baseline's time (default: what is left of the budget)
       --rules <file>        use this rules file for every target, instead of each language's
       --fail-on-survivors   exit 1 when a mutant survives
+  mareech rewrite --test <command> [options] <target>...
+      Rewrites shell files in ways that keep what they do, runs <command> on the code as it
+      is and on each rewrite, and reports each test that passes on the code as it is and fails
+      on a rewrite: a test that reads how the code is written, not what it does. A target is a
+      file or a folder (its shell files that shfmt lists and git tracks); "-" reads one a line
+      from stdin. Tests, fixtures and vendored code are never rewritten. Needs shfmt.
+      --test <command>      a test command, run with bash from --root (required; give it more
+                            than once for several: each is judged on its own)
+      --rewrite <name>      shfmt (shfmt -s -w) or shellcheck (each file's shellcheck -f diff,
+                            with the project's .shellcheckrc, applied); give it more than once
+                            for several (default: both)
+      --junit <glob>        judge each test case in the JUnit files the command leaves that
+                            <glob> (under --root) matches; they are removed before each run
+      --root <dir>          the project's folder; targets are relative to it (default .)
+      --out <dir>           where the report goes (default mareech-report/rewrite)
+      Exit codes: 0 no test fails on a rewrite; 1 one does; 2 a wrong call; 3 nothing was
+      tested (no rewrite changed a file, or no tool could run); 4 the tests already fail on
+      the code as it is.
   mareech changed <since> [--root <dir>]
       The code lines changed from <since> to HEAD, as "<file><TAB><line>": tests, fixtures,
       vendored code, blank lines and comments left out.
@@ -74,6 +97,9 @@ batches cut short), <out>/left.tsv (lines the budget left), <out>/junit/ (mutati
 one file per batch).
 With --matrix: <out>/matrix.tsv (file, line, mutant, test, killed or survived: one row per mutant
 and test) and <out>/tests.tsv (test, caught, only_caught_by_it).
+rewrite's report: <out>/findings.tsv (test, rewrite, command, version, where, assertion),
+<out>/runs.tsv (run, test, status, seconds), <out>/patches/<rewrite>.patch (what each rewrite
+changed), <out>/logs/ (each run's output) and, with --junit, <out>/junit/<run>/.
 EOF
 }
 
@@ -82,6 +108,7 @@ main() {
   [[ $# -eq 0 ]] || shift
   case ${cmd} in
     run) cmd_run "$@" ;;
+    rewrite) cmd_rewrite "$@" ;;
     changed) cmd_changed "$@" ;;
     lines) cmd_lines "$@" ;;
     language) cmd_language "$@" ;;
