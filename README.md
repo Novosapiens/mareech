@@ -65,6 +65,48 @@ This adds two files to the report:
 Each test first runs once on its own on the unchanged code, and its run on each mutant may take 3 times as long (at least 10 seconds).
 The full matrix costs a run of every test for every mutant, so it is slower than the default.
 
+### Which tests read the code's text
+
+Some tests check how a script is written, not what it does: they grep it for a line, or compare it with a stored copy.
+They pass until someone formats the code, and then they fail while the code still works.
+Such a test is called a change-detector test.
+`rewrite` finds them: it rewrites your shell files in ways that keep what they do, and runs your tests on each rewrite.
+A test that passes on the code as it is and fails on a rewrite is reading the code's text.
+It is `run` the other way round: on a mutant a good test fails, on a rewrite a good test passes.
+
+```bash
+bin/mareech rewrite --test "bats tests/" lib/            # every rewrite, on the shell files under lib/
+bin/mareech rewrite --test "bats tests/a.bats" --test "bats tests/b.bats" --rewrite shfmt lib/deploy.sh
+```
+
+You need [shfmt](https://github.com/mvdan/sh), which also lists the shell files, and for its rewrite [ShellCheck](https://www.shellcheck.net/).
+`mareech install` installs neither: pin the versions you want.
+
+- **The files:** the files or folders given, or `-` for one a line on stdin (`mareech changed` rows work too).
+  In a folder, the shell files that `shfmt -f` lists and git tracks.
+  Tests, fixtures and vendored code are never rewritten.
+- **The rewrites:** `shfmt` and `shellcheck`, or the ones `--rewrite` names.
+  - `shfmt`: `shfmt -s -w` on each file.
+  - `shellcheck`: each file's `shellcheck -f diff`, applied with `git apply`.
+    ShellCheck reads your project's own `.shellcheckrc`, which it finds from each file, so the fixes are the ones your options turn on.
+    mareech adds only `--extended-analysis=false` (on ShellCheck 0.10 and later): that analysis can take gigabytes on a script that loads many others, and its findings have no fix to apply.
+  - A rewrite whose tool isn't installed is a note, and the others still run.
+    A rewrite that changes no file runs no test.
+- **The runs:** each `--test` runs once on the code as it is, then once on each rewrite, and every file is put back after (uncommitted changes too).
+  Each `--test` is judged on its own.
+  With `--junit <glob>`, mareech reads the JUnit files the command leaves and judges each test case, so one command can hold many tests.
+  bats writes them with `--report-formatter junit`, and Bazel writes `test.xml`; the files the glob matches are removed before each run.
+  A test (or test case) that already fails on the code as it is is left out.
+
+The report goes to `mareech-report/rewrite/`:
+
+- `findings.tsv`: each test that fails on a rewrite: the test, the rewrite, its command and version, where it failed and the failing assertion (with `--junit`; else the last line it printed).
+- `runs.tsv`: each run (on the code as it is, then each rewrite), with its exit status and seconds.
+- `patches/<rewrite>.patch`: what each rewrite changed, to see a finding by hand.
+- `logs/`: each run's output, and with `--junit`, `junit/`: the JUnit files read, by run.
+
+Its exit codes: 0, no test fails on a rewrite; 1, one does; 2, a wrong call; 3, nothing was tested (no rewrite changed a file, or no tool could run, as without shfmt); 4, the tests already fail on the code as it is.
+
 Run `bin/mareech help` for every option.
 
 ### Platforms
@@ -79,7 +121,7 @@ Each release has one tarball, `mareech-<version>.tar.gz`, holding `bin/`, `lib/`
 Its sha256 is in the release notes and in `mareech-<version>.tar.gz.sha256`, so another project can pin one version and check it:
 
 ```bash
-v=0.3.0
+v=0.4.0
 curl -fsSLO "https://github.com/Novosapiens/mareech/releases/download/v${v}/mareech-${v}.tar.gz"
 echo "<sha256 from the release>  mareech-${v}.tar.gz" | sha256sum -c -
 tar -xzf "mareech-${v}.tar.gz" && "mareech-${v}/bin/mareech" install
@@ -90,6 +132,8 @@ The version is `MAREECH_VERSION` in `lib/common.sh`.
 Before a merge, run `scripts/check.sh` and `scripts/check.sh --linux`.
 
 ### Exit codes
+
+`run`'s:
 
 - 0: done.
 - 1: a mutant survived, with `--fail-on-survivors`.
@@ -115,18 +159,18 @@ C-style languages (JavaScript, TypeScript, Go, Java, C and others) use mutation_
 ## Who uses it
 
 Neev runs mutants of its own bash code each night through mareech, and files an issue for each file whose mutants survive.
+Its check for tests that fail on a formatter's rewrite came here as `mareech rewrite`.
 Neev keeps its own scheduling, test picking and issue filing; mareech is the part any project can use.
 
 ## Plans
 
-- Find tests that only read source text rather than run the code, and name them.
 - Make mutants from the script's structure (its parse tree), not just text patterns.
 - Compare the rules with universalmutator's.
 - Try it on several real shell projects, not only Neev.
 
 ## Status
 
-0.3.0: early.
+0.4.0: early.
 Its tests pass on macOS and Linux.
 
 ## License

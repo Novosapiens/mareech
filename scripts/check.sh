@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# check.sh: the checks to run before a merge or a release, on this machine: shellcheck and the tests.
+# check.sh: the checks to run before a merge or a release, on this machine: shellcheck and the tests
+# (which need bats, shellcheck and shfmt).
 #   scripts/check.sh           here
 #   scripts/check.sh --linux   in an x86-64 Ubuntu container (needs Docker)
 set -euo pipefail
@@ -10,7 +11,7 @@ if [[ ${1:-} == --linux ]]; then
   git archive HEAD | docker run --rm -i --platform linux/amd64 ubuntu:24.04 bash -euc '
     mkdir /src && tar -x -C /src && cd /src
     apt-get update -qq
-    DEBIAN_FRONTEND=noninteractive apt-get install -y -qq bats shellcheck curl ca-certificates git python3 ruby >/dev/null
+    DEBIAN_FRONTEND=noninteractive apt-get install -y -qq bats shellcheck shfmt curl ca-certificates git python3 ruby >/dev/null
     scripts/check.sh'
   exit
 fi

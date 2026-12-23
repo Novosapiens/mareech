@@ -271,3 +271,217 @@ matrix_row() { awk -F'\t' -v t="$1" -v c="$2" '$1 == t { print $c }' "${REPORT}/
   [ "$(awk -F'\t' '$1 == "mutants" { print $2 }' "${REPORT}/times.tsv")" -ge 4 ]
   [ "$(awk -F'\t' '$1 == "unchanged" { print $2 }' "${REPORT}/times.tsv")" -ge 2 ]
 }
+
+# --- mareech rewrite: tests that fail when a formatter rewrites the code (Issue: #12) ---
+# Each runs real tests, on code rewritten by the real shfmt and ShellCheck, in a copy of
+# tests/fixtures/greet made a git repo: lib/greet.sh, which shfmt re-indents, lib/count.sh and
+# lib/shout.sh, which ShellCheck's fixes change, and tests that run greet.sh or grep its text.
+
+# greet_project: GREET, a git repo holding tests/fixtures/greet, committed; RW, its report folder.
+greet_project() {
+  command -v shfmt >/dev/null || { echo "mareech rewrite's tests need shfmt" >&2; return 1; }
+  command -v shellcheck >/dev/null || { echo "mareech rewrite's tests need shellcheck" >&2; return 1; }
+  GREET="${BATS_TEST_TMPDIR}/greet"
+  RW="${BATS_TEST_TMPDIR}/rewrite-report"
+  cp -R "${BATS_TEST_DIRNAME}/fixtures/greet" "${GREET}"
+  git -C "${GREET}" init -q
+  git -C "${GREET}" add .
+  git -C "${GREET}" -c user.email=t@t -c user.name=t commit -qm fixture
+}
+
+# rewrite <option>...: mareech rewrite on GREET, its report in RW.
+rewrite() { run "${MAREECH}" rewrite --root "${GREET}" --out "${RW}" "$@"; }
+
+# findings: OUT/findings.tsv's rows, without its header: "<test><TAB><rewrite>" each.
+findings() { awk -F'\t' 'NR > 1 { print $1 "\t" $2 }' "${RW}/findings.tsv"; }
+
+# path_without <tool>...: a folder of links to every program on PATH but <tool>s, for a PATH on
+# which they aren't installed.
+path_without() {
+  local dir="${BATS_TEST_TMPDIR}/path" d f name
+  mkdir -p "${dir}"
+  local IFS=:
+  for d in ${PATH}; do
+    for f in "${d}"/*; do
+      name=${f##*/}
+      [[ -x ${f} && ! -e "${dir}/${name}" && " $* " != *" ${name} "* ]] || continue
+      ln -s "${f}" "${dir}/${name}"
+    done
+  done
+  echo "${dir}"
+}
+
+@test "rewrite: a test that greps a script for a line fails after shfmt, and is a finding" {
+  greet_project
+  rewrite --test "bash tests/reads_it.sh" --rewrite shfmt lib/
+  [ "${status}" -eq 1 ]
+  [ "$(findings)" = "$(printf 'bash tests/reads_it.sh\tshfmt')" ]
+  # The tool's command and version, as the finding names them.
+  [ "$(awk -F'\t' 'NR == 2 { print $3 }' "${RW}/findings.tsv")" = "shfmt -s -w" ]
+  [ "$(awk -F'\t' 'NR == 2 { print $4 }' "${RW}/findings.tsv")" = "shfmt $(shfmt --version)" ]
+  # What shfmt changed, for a reader to see.
+  grep -qF '+	echo "hello, $1"' "${RW}/patches/shfmt.patch"
+}
+
+@test "rewrite: a test of what the script prints passes after shfmt, and is no finding" {
+  greet_project
+  rewrite --test "bash tests/runs_it.sh" --rewrite shfmt lib/
+  [ "${status}" -eq 0 ]
+  [ -z "$(findings)" ]
+  # Once on the code as it is, once on the rewrite.
+  [ "$(cut -f1,3 "${RW}/runs.tsv" | tr '\t\n' ': ')" = "run:status plain:0 shfmt:0 " ]
+}
+
+@test "rewrite: every file is put back as it was, uncommitted changes and all" {
+  greet_project
+  echo '# not committed' >> "${GREET}/lib/greet.sh"
+  cp "${GREET}/lib/greet.sh" "${BATS_TEST_TMPDIR}/before"
+  rewrite --test "bash tests/reads_it.sh" --test "bash tests/runs_it.sh" lib/
+  [ "${status}" -eq 1 ]
+  cmp "${BATS_TEST_TMPDIR}/before" "${GREET}/lib/greet.sh"
+  # Each rewrite runs on the code as it is plus its own changes: shfmt's are gone before
+  # ShellCheck's run, which leaves greet.sh's indent alone.
+  [ "$(findings)" = "$(printf 'bash tests/reads_it.sh\tshfmt')" ]
+  git -C "${GREET}" diff --quiet -- lib/count.sh lib/shout.sh
+}
+
+@test "rewrite: with several --test, each is judged on its own and a finding names the one that fails" {
+  greet_project
+  rewrite --test "bash tests/runs_it.sh" --test "bash tests/reads_it.sh" --rewrite shfmt lib/greet.sh
+  [ "${status}" -eq 1 ]
+  [ "$(findings)" = "$(printf 'bash tests/reads_it.sh\tshfmt')" ]
+}
+
+@test "rewrite: a test that fails on the code as it is is never a finding" {
+  greet_project
+  rewrite --test "bash tests/runs_it.sh" --test "bash tests/runs_it.sh && false" --rewrite shfmt lib/
+  [ "${status}" -eq 0 ]
+  [ -z "$(findings)" ]
+  [[ ${output} == *"fails on the code as it is"* ]]
+  # It doesn't run on the rewrite.
+  [ "$(awk -F'\t' '$1 == "shfmt"' "${RW}/runs.tsv" | wc -l | tr -d ' ')" -eq 1 ]
+}
+
+@test "rewrite: tests that all fail on the code as it is exit 4" {
+  greet_project
+  rewrite --test "false" lib/
+  [ "${status}" -eq 4 ]
+  [ -z "$(findings)" ]
+}
+
+@test "rewrite: with --junit, a finding names the test case, where it failed and its failing assertion" {
+  greet_project
+  command -v bats >/dev/null || skip "needs bats on PATH"
+  rewrite --test "mkdir -p reports && bats --report-formatter junit -o reports tests/greet.bats" \
+    --junit 'reports/*.xml' --rewrite shfmt lib/
+  [ "${status}" -eq 1 ]
+  # Only the case that greps the text: the one that runs greet passes, and the one that always
+  # fails failed on the code as it is too.
+  [ "$(findings)" = "$(printf "greet.bats: greet's echo is indented with 4 spaces\tshfmt")" ]
+  [ "$(awk -F'\t' 'NR == 2 { print $5 }' "${RW}/findings.tsv")" = "tests/greet.bats, line 9" ]
+  [[ $(awk -F'\t' 'NR == 2 { print $6 }' "${RW}/findings.tsv") == "\`grep -qF '    echo \"hello, \$1\"' lib/greet.sh' failed"* ]]
+  # The JUnit files read, by run.
+  ls "${RW}/junit/plain/"*.xml "${RW}/junit/shfmt/"*.xml
+}
+
+@test "rewrite: the shellcheck rewrite applies the fixes the project's own .shellcheckrc asks for" {
+  greet_project
+  check='grep -qF "echo \"count: \$n\"" lib/count.sh'
+  # With no .shellcheckrc, ShellCheck has no fix for count.sh: nothing to test.
+  rewrite --test "${check}" --rewrite shellcheck lib/count.sh
+  [ "${status}" -eq 3 ]
+  # enable=all turns on SC2250, whose fix braces $n: the test of count.sh's text fails.
+  echo 'enable=all' > "${GREET}/.shellcheckrc"
+  rewrite --test "${check}" --rewrite shellcheck lib/count.sh
+  [ "${status}" -eq 1 ]
+  grep -qF '+echo "count: ${n}"' "${RW}/patches/shellcheck.patch"
+  [ "$(findings | cut -f2)" = shellcheck ]
+  [ "$(bash "${GREET}/lib/count.sh" 3)" = "count: 3" ]
+}
+
+@test "rewrite: the shellcheck rewrite turns off extended analysis where ShellCheck takes the option" {
+  greet_project
+  shellcheck --extended-analysis=false --version >/dev/null 2>&1 || skip "this ShellCheck has no --extended-analysis"
+  real=$(command -v shellcheck)
+  mkdir -p "${BATS_TEST_TMPDIR}/bin"
+  printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> %q\nexec %q "$@"\n' "${BATS_TEST_TMPDIR}/calls" "${real}" > "${BATS_TEST_TMPDIR}/bin/shellcheck"
+  chmod +x "${BATS_TEST_TMPDIR}/bin/shellcheck"
+  PATH="${BATS_TEST_TMPDIR}/bin:${PATH}" rewrite --test "bash tests/runs_it.sh" --rewrite shellcheck lib/shout.sh
+  [ "${status}" -eq 0 ]
+  grep -qx -- '--extended-analysis=false -f diff lib/shout.sh' "${BATS_TEST_TMPDIR}/calls"
+}
+
+@test "rewrite: a rewrite whose tool isn't installed is a note, and the others still run" {
+  greet_project
+  bin=$(path_without shellcheck)
+  PATH=${bin} rewrite --test "bash tests/reads_it.sh" lib/
+  [ "${status}" -eq 1 ]
+  [[ ${output} == *"shellcheck isn't installed"* ]]
+  [ "$(findings)" = "$(printf 'bash tests/reads_it.sh\tshfmt')" ]
+}
+
+@test "rewrite: without shfmt nothing runs, and it exits 3" {
+  greet_project
+  bin=$(path_without shfmt)
+  PATH=${bin} rewrite --test "bash tests/reads_it.sh" --rewrite shellcheck lib/
+  [ "${status}" -eq 3 ]
+  [[ ${output} == *"shfmt isn't installed"* ]]
+  [ "$(wc -l < "${RW}/runs.tsv")" -eq 1 ]
+}
+
+@test "rewrite: a rewrite that changes no file runs no test, and none changing any exits 3" {
+  greet_project
+  rewrite --test "bash tests/runs_it.sh" --rewrite shfmt lib/count.sh
+  [ "${status}" -eq 3 ]
+  [ "$(wc -l < "${RW}/runs.tsv")" -eq 1 ]
+}
+
+@test "rewrite: tests, fixtures and vendored code are never rewritten" {
+  greet_project
+  mkdir -p "${GREET}/tests/fixtures"
+  cp "${GREET}/tools/tool.sh" "${GREET}/tests/fixtures/sample.sh"
+  git -C "${GREET}" add . && git -C "${GREET}" -c user.email=t@t -c user.name=t commit -qm more
+  rewrite --test "bash tests/runs_it.sh" --rewrite shfmt .
+  [ "${status}" -eq 0 ]
+  # Every shell file outside them is rewritten: greet.sh and tools/tool.sh.
+  [ "$(grep '^+++ ' "${RW}/patches/shfmt.patch" | tr '\n' ' ')" = "+++ b/lib/greet.sh +++ b/tools/tool.sh " ]
+  # Named on their own, they are left out, and nothing is left to rewrite.
+  rewrite --test "bash tests/runs_it.sh" tests/helper.sh vendor/theirs.sh tests/fixtures/sample.sh
+  [ "${status}" -eq 3 ]
+  [[ ${output} == *"tests/helper.sh: a test, fixture or vendored file"* ]]
+}
+
+@test "rewrite: given a folder, a rewrite changes only the shell files in it that git tracks" {
+  greet_project
+  cp "${GREET}/tools/tool.sh" "${GREET}/lib/untracked.sh"
+  rewrite --test "bash tests/runs_it.sh" --rewrite shfmt lib
+  [ "${status}" -eq 0 ]
+  [ "$(grep '^+++ ' "${RW}/patches/shfmt.patch")" = "+++ b/lib/greet.sh" ]
+}
+
+@test "rewrite: the rewrites it makes when --rewrite names none are shfmt and shellcheck" {
+  greet_project
+  rewrite --test "bash tests/runs_it.sh" lib/
+  [ "${status}" -eq 0 ]
+  [ "$(awk -F'\t' 'NR > 1 { print $1 }' "${RW}/runs.tsv" | tr '\n' ' ')" = "plain shfmt shellcheck " ]
+  [ -s "${RW}/patches/shfmt.patch" ] && [ -s "${RW}/patches/shellcheck.patch" ]
+}
+
+@test "rewrite: - reads the files from stdin, as mareech changed prints them" {
+  greet_project
+  run bash -c "printf 'lib/greet.sh\t4\nlib/greet.sh\t6\n' | '${MAREECH}' rewrite --root '${GREET}' --out '${RW}' --test 'bash tests/reads_it.sh' --rewrite shfmt -"
+  [ "${status}" -eq 1 ]
+  [ "$(grep '^+++ ' "${RW}/patches/shfmt.patch")" = "+++ b/lib/greet.sh" ]
+}
+
+@test "rewrite: a wrong call exits 2" {
+  greet_project
+  rewrite lib/
+  [ "${status}" -eq 2 ]
+  rewrite --test true
+  [ "${status}" -eq 2 ]
+  rewrite --test true --rewrite prettier lib/
+  [ "${status}" -eq 2 ]
+  rewrite --test true no-such-file.sh
+  [ "${status}" -eq 2 ]
+}
