@@ -1,0 +1,27 @@
+# neev-woodpecker: written by Neev's woodpecker setup part (plugin/recipes/woodpecker,
+# Novosapiens/neev#6045). It is the project's to change: Neev never writes over it, and takes it out
+# only while it is as Neev wrote it and ci.woodpecker.enabled is off in .kit/config.json.
+# The ADR check without GitHub Actions (#6413): a PR labelled arch-change must change a decision
+# record and the architecture doc, as Neev's GitHub workflow's adr-check job asks. It reads the PR
+# from GitHub alone (neev-adr check --pr), so it needs no checkout; it passes on a PR without the
+# label. A label added later is read again on the PR's next push.
+# It names no lane, so any of the machine's agents takes it (#6483).
+skip_clone: true
+when:
+  - event: pull_request
+steps:
+  - name: ready
+    image: naqsha
+    settings:
+      does: "Checks that a pull request labelled arch-change changes a decision record and the architecture doc, reading the pull request from GitHub."
+      stage: pull-request
+      checks:
+        adr:
+          does: "Finds a pull request labelled arch-change that changes no decision record or not the architecture doc."
+          step: adr-check
+          tool: neev-adr
+          files: changed
+  - name: adr-check
+    image: bash
+    commands:
+      - neev-adr check --pr "$CI_COMMIT_PULL_REQUEST" --repo "$CI_REPO"

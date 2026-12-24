@@ -1,0 +1,5 @@
+# The files the CI steps' image is built from (steps.Dockerfile), each a `!` line; nothing else
+# goes in. A listed file the project lacks is left out. The image's key is made of these files too.
+*
+!.pre-commit-config.yaml
+!.bazelversion

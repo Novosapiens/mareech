@@ -1,0 +1,32 @@
+# neev-woodpecker: written by Neev's woodpecker setup part (plugin/recipes/woodpecker,
+# Novosapiens/neev#6045). It is the project's to change: Neev never writes over it, and takes it out
+# only while it is as Neev wrote it and ci.woodpecker.enabled is off in .kit/config.json.
+# Runs the commands of .kit/config.json's dagger.lint, in a container on CI's engine (ci.engine),
+# started from the CI steps' image the steps-image workflow published first (steps.Dockerfile).
+# The last word of the command is its time limit in minutes.
+# It runs on a pull request only (#6483): a project that merges through a queue tests the queue's
+# pull request, so a push to main, of a tree already linted, runs nothing. Mergify's merge queue
+# lints its batch in batch-lint.yml (#6480). Its check asks for the changed files (files: changed),
+# so the commands find the PR's changed files in the file NEEV_CHANGED_FILES names; commands that
+# don't read it lint every file. It names no lane, so any of the machine's agents takes it.
+when:
+  - event: pull_request
+    evaluate: 'not (CI_COMMIT_SOURCE_BRANCH startsWith "mergify/merge-queue/")'
+depends_on:
+  - steps-image
+steps:
+  - name: ready
+    image: naqsha
+    settings:
+      does: "Lints a pull request's changed files with the project's own commands, .kit/config.json's dagger.lint."
+      stage: pull-request
+      checks:
+        lint:
+          does: "Finds what the project's linters find."
+          step: lint
+          tool: dagger.lint
+          files: changed
+  - name: lint
+    image: bash
+    commands:
+      - neev-ci woodpecker step lint 30
