@@ -1,2 +1,5 @@
 # This machine's runner settings (neev-run config): never committed
 .kit/config.local.json
+
+# The release tarball and its sha256, from scripts/release.sh
+/dist/

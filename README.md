@@ -127,8 +127,20 @@ echo "<sha256 from the release>  mareech-${v}.tar.gz" | sha256sum -c -
 tar -xzf "mareech-${v}.tar.gz" && "mareech-${v}/bin/mareech" install
 ```
 
-`scripts/release.sh --publish` makes the release from an up-to-date `main`: it runs the checks here and on Linux (in Docker), tries the tarball in an empty folder, then pushes the tag and publishes.
-The version is `MAREECH_VERSION` in `lib/common.sh`.
+### How a release is made
+
+A push to `main` makes a release by itself: Neev's project CI runs RuQhsat (semantic-release) with mareech's `.releaserc.json`.
+The version comes from the Conventional Commits titles since the last tag: `fix:` makes a patch, `feat:` a minor, a `!` (as in `feat!:`) a major, and other types (`docs:`, `chore:`, `test:` …) no release.
+So PR titles and commit titles follow Conventional Commits; merge commits are skipped and the commits inside them count.
+
+The release:
+
+1. `scripts/release.sh <version>` builds `dist/mareech-<version>.tar.gz` and its `.sha256` from `HEAD` with the new version written, and tries the tarball in an empty folder. Its sha256 goes in the release notes. If the trial fails, there is no tag and no release.
+2. `scripts/set-version.sh <version> lib/common.sh README.md` writes `MAREECH_VERSION` and this README's version lines, and the release commits them as `chore(release): <version> [skip ci]`.
+3. It tags that commit `v<version>` and uploads both files to the GitHub release.
+
+Nobody raises `MAREECH_VERSION` by hand.
+`scripts/release.sh` alone builds and tries the tarball of `HEAD` as it is (`--no-try` skips the trial), and prints its sha256.
 Before a merge, run `scripts/check.sh` and `scripts/check.sh --linux`.
 
 ### Exit codes
@@ -172,6 +184,7 @@ Neev keeps its own scheduling, test picking and issue filing; mareech is the par
 
 0.4.0: early.
 Its tests pass on macOS and Linux.
+Releases are made by RuQhsat on Neev's project CI from each push to `main` (see How a release is made).
 
 ## License
 
