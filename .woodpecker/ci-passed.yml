@@ -1,0 +1,35 @@
+# neev-woodpecker: written by Neev's woodpecker setup part (plugin/recipes/woodpecker,
+# Novosapiens/neev#6045). It is the project's to change: Neev never writes over it, and takes it out
+# only while it is as Neev wrote it and ci.woodpecker.enabled is off in .kit/config.json.
+# The one check to require before a merge: it passes once steps-image, lint and test (or, on
+# Mergify's merge queue, batch-lint and batch-test) and adr-check passed on the commit, or didn't
+# run. A workflow you add goes in depends_on and in the command below.
+# Each workflow it waits for is optional (#6483): Woodpecker leaves out a workflow that waits for one
+# a path filter skipped, so without that a pull request that skips test would never get ci-passed.
+# It names no lane, so any of the machine's agents takes it.
+skip_clone: true
+when:
+  - event: pull_request
+    status: [success, failure]
+depends_on:
+  - name: steps-image
+    optional: true
+  - name: lint
+    optional: true
+  - name: batch-lint
+    optional: true
+  - name: test
+    optional: true
+  - name: batch-test
+    optional: true
+  - name: adr-check
+    optional: true
+steps:
+  - name: ready
+    image: naqsha
+    settings:
+      does: "Passes once every check this pull request waits for that ran on its commit passed, reading their results from Woodpecker."
+  - name: ci-passed
+    image: bash
+    commands:
+      - neev-ci woodpecker passed steps-image lint batch-lint test batch-test adr-check

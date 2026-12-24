@@ -1,0 +1,20 @@
+# neev-woodpecker: written by Neev's woodpecker setup part (plugin/recipes/woodpecker,
+# Novosapiens/neev#6045). It is the project's to change: Neev never writes over it, and takes it out
+# only while it is as Neev wrote it and ci.woodpecker.enabled is off in .kit/config.json.
+# Builds the CI steps' image from steps.Dockerfile, beside this file, on CI's engine's machine, and
+# publishes it as ghcr.io/<this repo>:steps-<key> (Novosapiens/neev#6484). The key is a hash of the
+# Dockerfile, its ignore list and the files that list lets in, so a run that finds its key published
+# builds nothing and ends in seconds. lint and test wait for this workflow (depends_on) and run on
+# the image it published.
+# It names no lane, so any of the machine's agents takes it (#6483).
+when:
+  - event: pull_request
+steps:
+  - name: ready
+    image: naqsha
+    settings:
+      does: "Builds and publishes the CI steps' image from steps.Dockerfile, when no image with its key is published yet."
+  - name: steps-image
+    image: bash
+    commands:
+      - neev-ci woodpecker steps-image

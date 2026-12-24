@@ -1,0 +1,34 @@
+# neev-woodpecker: written by Neev's woodpecker setup part (plugin/recipes/woodpecker,
+# Novosapiens/neev#6045). It is the project's to change: Neev never writes over it, and takes it out
+# only while it is as Neev wrote it and ci.woodpecker.enabled is off in .kit/config.json.
+# Each night (#6483), the commands of .kit/config.json's dagger.test on main, in a container on CI's
+# engine (ci.engine); the last word of the command is its time limit in minutes. Its ready step
+# says only: main-changed, so a night when main has no commit its last passed night didn't test
+# passes without running. The time is .kit/config.json's ci.woodpecker.crons.nightly (UTC), which
+# Neev writes into the project's file in TakshaQ: without that cron Woodpecker never starts it.
+# Which checks run at night is the project's choice: change the command, or add a step.
+# It names no lane, so any of the machine's agents takes it.
+when:
+  - event: cron
+    cron: nightly
+    branch: main
+steps:
+  - name: ready
+    image: naqsha
+    settings:
+      does: "Tests main each night with the project's own commands, .kit/config.json's dagger.test, when main has changed since the last night that passed."
+      extension: neev-ci woodpecker needs
+      stage: nightly
+      checks:
+        test:
+          does: "Finds code on main that doesn't do what the project's tests say."
+          step: test
+          tool: dagger.test
+          files: every
+      only: main-changed
+      why:
+        only: "It runs only when main has a commit its last passed night didn't test."
+  - name: test
+    image: bash
+    commands:
+      - neev-ci woodpecker step test 60

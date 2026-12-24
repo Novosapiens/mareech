@@ -1,0 +1,35 @@
+# neev-woodpecker: written by Neev's woodpecker setup part (plugin/recipes/woodpecker,
+# Novosapiens/neev#6482). It is the project's to change: Neev never writes over it, and takes it out
+# only while it is as Neev wrote it and ci.woodpecker.enabled is off in .kit/config.json.
+# The tests of Mergify's merge queue: it runs the commands of .kit/config.json's dagger.test on the
+# queue's batch, the PRs it joins merged onto the newest main, in a container on CI's engine
+# (ci.engine), started from the CI steps' image the steps-image workflow published first
+# (steps.Dockerfile). Every test runs (files: every), as PRs that pass alone can break each other
+# together, and a PR's own test.yml runs only the tests its change reaches. Without Mergify it never
+# runs. The last word of the command is its time limit in minutes. It names no lane, so any of the
+# machine's agents takes it.
+when:
+  - event: pull_request
+    evaluate: 'CI_COMMIT_SOURCE_BRANCH startsWith "mergify/merge-queue/"'
+depends_on:
+  - steps-image
+steps:
+  - name: ready
+    image: naqsha
+    settings:
+      does: "Tests the merge queue's batch with the project's own commands, .kit/config.json's dagger.test, every test."
+      stage: merge-queue
+      checks:
+        test:
+          does: "Finds code that doesn't do what the project's tests say."
+          step: test
+          tool: dagger.test
+          files: every
+          again: "Each pull request ran only the tests its change reaches; merged together onto the newest main, they can break a test none of them reached alone."
+  - name: test
+    image: bash
+    environment:
+      BUILDBUDDY_CAS_KEY:
+        from_secret: buildbuddy_cas_key
+    commands:
+      - neev-ci woodpecker step test 60
