@@ -1,3 +1,5 @@
+<p align="center"><img src="logo.svg" width="96" alt="mareech logo"></p>
+
 # mareech
 
 Mutation testing for shell scripts: it checks whether your tests really test your code.
